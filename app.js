@@ -181,7 +181,7 @@
         var wait = o.st[0] - trainMin;
         html += "<li" + (i === 0 ? ' class="first"' : "") + ">" +
           '<span class="bus-no">' + esc(o.no) + "</span>" +
-          "<div><b>용문역(정육점) " + range(o.st[0], o.st[1]) + "</b> 도착 예상" +
+          "<div><b>" + esc(r.stop || "용문역") + " " + range(o.st[0], o.st[1]) + "</b> 도착 예상" +
           "<small>" + esc(r.origin) + " " + fmt(o.dep) + " 출발 · 열차 도착 후 약 " + dur(wait) + " 대기" +
           (r.dest === "조현리마을회관"
             ? " · 마을회관 도착 약 " + ((r.hallArrive && r.hallArrive[o.no])
@@ -226,7 +226,7 @@
     var h = '<h2 class="sec">🔵 용문역(정육점)에서 출발</h2>';
     B.fromStation.forEach(function (r) {
       h += table(r.name + (r.note ? " (" + r.note + ")" : ""),
-        r.origin + " 출발 시각 · 용문역(정육점) 도착 약 " + r.stationOffset.join("~") + "분 후", r.times);
+        r.origin + " 출발 시각 · " + (r.stop || "용문역") + " 도착 약 " + r.stationOffset.join("~") + "분 후", r.times);
     });
     h += '<h2 class="sec">🏡 조현리마을회관에서 용문역으로</h2>';
     B.fromHall.forEach(function (g) {
