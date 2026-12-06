@@ -33,14 +33,24 @@
     return d.getHours() * 60 + d.getMinutes();
   }
 
+  // ---------- 오늘 요일 (공휴일은 data/holidays.js) ----------
+  function todayKey() {
+    var d = new Date();
+    return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+  }
+  var HOLI = (window.HOLIDAYS && window.HOLIDAYS.days) || {};
+  var todayHoliday = HOLI[todayKey()] || "";
+  function autoDay() {
+    if (todayHoliday) return "holiday";
+    var w = new Date().getDay();
+    return w === 0 ? "holiday" : w === 6 ? "saturday" : "weekday";
+  }
+
   // ---------- 상태 ----------
   var state = {
     tab: "go",
     sel: { go: null, back: null }, // 고른 열차 번호
-    day: (function () {
-      var w = new Date().getDay();
-      return w === 0 ? "holiday" : w === 6 ? "saturday" : "weekday";
-    })(),
+    day: autoDay(),
   };
 
   // ---------- 탭 ----------
@@ -297,6 +307,10 @@
   }
 
   // ---------- 시작 ----------
+  if (todayHoliday) {
+    document.getElementById("day-hint").innerHTML =
+      "오늘은 공휴일(<b>" + esc(todayHoliday) + "</b>)이라 일·공휴일 열차 시간으로 보여 드려요. 버스 시간은 요일과 관계없이 같아요.";
+  }
   setDay(state.day);
   renderAll();
   var start = (location.hash || "").slice(1);

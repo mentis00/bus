@@ -20,3 +20,8 @@
 
 ## 게시 (GitHub Pages)
 저장소 Settings → Pages → Branch: `main` / `(root)` 를 고르면 됩니다.
+
+## 공휴일 자동 판단
+- GitHub Actions `공휴일 업데이트`(.github/workflows/holidays.yml)가 매주 월요일 Google 캘린더 "대한민국의 휴일"을 받아 `data/holidays.js`를 갱신합니다. 기념일(쉬지 않는 날)은 뺍니다.
+- 사이트는 오늘이 그 목록에 있으면 자동으로 **일·공휴일** 열차 시간표를 보여 줍니다.
+- 바로 갱신하려면: 저장소 **Actions → 공휴일 업데이트 → Run workflow**.
