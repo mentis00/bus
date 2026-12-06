@@ -184,7 +184,9 @@
           "<div><b>용문역(정육점) " + range(o.st[0], o.st[1]) + "</b> 도착 예상" +
           "<small>" + esc(r.origin) + " " + fmt(o.dep) + " 출발 · 열차 도착 후 약 " + dur(wait) + " 대기" +
           (r.dest === "조현리마을회관"
-            ? " · 마을회관 도착 약 " + range(o.st[0] + B.hallToStation, o.st[1] + B.hallToStation)
+            ? " · 마을회관 도착 약 " + ((r.hallArrive && r.hallArrive[o.no])
+                ? range(o.dep + r.hallArrive[o.no][0], o.dep + r.hallArrive[o.no][1])
+                : range(o.st[0] + B.hallToStation, o.st[1] + B.hallToStation))
             : "") +
           "</small></div></li>";
       });
