@@ -181,7 +181,7 @@
         var wait = o.st[0] - trainMin;
         html += "<li" + (i === 0 ? ' class="first"' : "") + ">" +
           '<span class="bus-no">' + esc(o.no) + "</span>" +
-          "<div><b>용문역 " + range(o.st[0], o.st[1]) + "</b> 도착 예상" +
+          "<div><b>용문역(정육점) " + range(o.st[0], o.st[1]) + "</b> 도착 예상" +
           "<small>" + esc(r.origin) + " " + fmt(o.dep) + " 출발 · 열차 도착 후 약 " + dur(wait) + " 대기" +
           (r.dest === "조현리마을회관"
             ? " · 마을회관 도착 약 " + range(o.st[0] + B.hallToStation, o.st[1] + B.hallToStation)
@@ -221,18 +221,16 @@
   }
 
   function renderAll() {
-    var h = '<h2 class="sec">🔵 용문역에서 출발</h2>';
+    var h = '<h2 class="sec">🔵 용문역(정육점)에서 출발</h2>';
     B.fromStation.forEach(function (r) {
       h += table(r.name + (r.note ? " (" + r.note + ")" : ""),
-        r.origin + " 출발 시각 · 용문역 도착 약 " + r.stationOffset.join("~") + "분 후", r.times);
+        r.origin + " 출발 시각 · 용문역(정육점) 도착 약 " + r.stationOffset.join("~") + "분 후", r.times);
     });
     h += '<h2 class="sec">🏡 조현리마을회관에서 용문역으로</h2>';
     B.fromHall.forEach(function (g) {
       h += table(g.name, g.origin + " 출발 시각 · 조현리마을회관 도착 약 " + g.hallOffset.join("~") +
         "분 후 · 용문역까지 +" + B.hallToStation + "분", g.times);
     });
-    h += '<h2 class="sec">🟢 참고</h2>';
-    h += table(B.butcher.name, "용문터미널 출발 시각 · 정육점 도착 약 5~7분 후 (용문역 미경유)", B.butcher.times);
 
     var names = { weekday: "평일", saturday: "토요일", holiday: "일·공휴일" };
     h += '<h2 class="sec">🚆 용문역 열차</h2>';
