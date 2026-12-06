@@ -64,6 +64,17 @@
 
   // ---------- 탭 ----------
   var tabs = document.querySelectorAll(".tabs [role=tab]");
+  // 보이는 열차 목록을 지금 시각의 다음 열차로 스크롤 (숨겨진 탭은 위치를 잴 수 없어서 탭을 열 때 다시 함)
+  function scrollToNow() {
+    requestAnimationFrame(function () {
+      document.querySelectorAll(".panel:not([hidden]) .chips").forEach(function (row) {
+        var next = row.querySelector(".chip.next");
+        var left = next ? next.offsetLeft - row.offsetLeft - 8 : row.scrollWidth;
+        row.scrollTo({ left: left, behavior: "instant" });
+      });
+    });
+  }
+
   function setTab(name) {
     state.tab = name;
     tabs.forEach(function (b) {
@@ -73,6 +84,7 @@
       p.hidden = p.dataset.panel !== name;
     });
     if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
+    if (name !== "all") renderTrainPicks(); // 지금 시각 기준으로 지난 열차·다음 열차를 새로 표시
   }
   tabs.forEach(function (b) {
     b.addEventListener("click", function () { setTab(b.dataset.tab); });
@@ -163,12 +175,13 @@
           compute(mode);
         });
       });
-      // 다음 열차가 보이도록 스크롤
+      // 줄마다 지금 이후 첫 열차에 '다음' 표시
       box.querySelectorAll(".chips").forEach(function (row) {
         var next = row.querySelector(".chip:not(.past)");
-        if (next) row.scrollLeft = next.offsetLeft - row.offsetLeft - 8;
+        if (next) next.classList.add("next");
       });
     });
+    scrollToNow();
   }
 
   // ---------- 1. 열차 타러 갈 때: 조현리 → 용문역 ----------
