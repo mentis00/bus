@@ -132,3 +132,23 @@ input[type="time"]:focus { outline: none; border-color: var(--accent); }
 .tt-grid small { color: var(--muted); }
 
 .foot { margin-top: 18px; text-align: center; color: var(--muted); font-size: .85rem; }
+
+/* 기차(무궁화·ITX-마음) / 전철(경의중앙선) 구분 */
+.kind-train { --kind: #d9480f; --kind-soft: #fff1e8; }
+.kind-subway { --kind: #3a9c7d; --kind-soft: #e8f6f0; }
+.dir.kind-train, .dir.kind-subway {
+  margin-top: 12px; padding: 8px 10px 2px;
+  border-radius: 12px; background: var(--kind-soft);
+}
+.dir[class*="kind-"] .dir-name { color: var(--kind); font-size: .9rem; }
+.dir[class*="kind-"] .chip { border-color: color-mix(in srgb, var(--kind) 35%, white); }
+.dir[class*="kind-"] .chip.on { background: var(--kind); border-color: var(--kind); }
+.dir[class*="kind-"] .chip.on small { color: #fff; opacity: .9; }
+.picked {
+  margin-bottom: 10px; padding: 10px 14px;
+  border-radius: 12px; font-weight: 700; font-size: .95rem;
+  background: var(--kind-soft); color: var(--kind);
+  border: 2px solid var(--kind);
+}
+.tt.kind-train, .tt.kind-subway { border-top: 5px solid var(--kind); }
+.tt[class*="kind-"] h3 { color: var(--kind); }

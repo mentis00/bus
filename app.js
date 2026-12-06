@@ -85,19 +85,23 @@
       return sortKey(a.fromT || a.t) - sortKey(b.fromT || b.t);
     });
   }
+  function isSubway(t) { return t.type === "경의중앙선"; }
+  function trainLabel(t) {
+    return isSubway(t) ? "🚇 전철 " + t.to + "행" : "🚆 기차 " + t.type + " " + t.no;
+  }
   var GROUPS = {
     go: {
       kind: "depart",
       groups: [
-        { name: "🚆 일반열차 · 청량리 방면", test: function (t) { return t.type !== "경의중앙선"; } },
-        { name: "🚇 경의중앙선 · 문산 방면", test: function (t) { return t.type === "경의중앙선"; } },
+        { name: "🚆 기차 (무궁화·ITX-마음) · 청량리 방면", kind: "train", test: function (t) { return !isSubway(t); } },
+        { name: "🚇 전철 (경의중앙선) · 문산 방면", kind: "subway", test: isSubway },
       ],
     },
     back: {
       kind: "arrive",
       groups: [
-        { name: "🚆 청량리역 출발 일반열차", test: function (t) { return t.from === "청량리"; } },
-        { name: "🚇 양평역 출발 경의중앙선", test: function (t) { return t.from === "양평"; } },
+        { name: "🚆 기차 (무궁화·ITX-마음) · 청량리역 출발", kind: "train", test: function (t) { return !isSubway(t); } },
+        { name: "🚇 전철 (경의중앙선) · 양평역 출발", kind: "subway", test: isSubway },
       ],
     },
   };
@@ -118,7 +122,7 @@
       cfg.groups.forEach(function (g) {
         var items = list.filter(g.test);
         if (!items.length) return;
-        html += '<div class="dir"><span class="dir-name">' + esc(g.name) + '</span><div class="chips">';
+        html += '<div class="dir kind-' + g.kind + '"><span class="dir-name">' + esc(g.name) + '</span><div class="chips">';
         items.forEach(function (t) {
           var big = mode === "back" ? t.fromT : t.t;
           var past = sortKey(big) < now ? " past" : "";
@@ -228,7 +232,15 @@
     var out = document.getElementById(mode + "-result");
     if (!v) { out.innerHTML = ""; return; }
     var m = sortKey(v);
-    out.innerHTML = mode === "go" ? renderGo(m) : renderBack(m);
+    var picked = "";
+    if (state.sel[mode]) {
+      var t = trainsOf(GROUPS[mode].kind, state.day).filter(function (x) { return x.no === state.sel[mode]; })[0];
+      if (t) {
+        picked = '<div class="picked kind-' + (isSubway(t) ? "subway" : "train") + '">' + esc(trainLabel(t)) + " · " +
+          (mode === "go" ? "용문 " + t.t + " 출발" : t.from + " " + t.fromT + " 출발 → 용문 " + t.t + " 도착") + "</div>";
+      }
+    }
+    out.innerHTML = picked + (mode === "go" ? renderGo(m) : renderBack(m));
   }
 
   ["go", "back"].forEach(function (mode) {
@@ -243,8 +255,8 @@
   });
 
   // ---------- 3. 전체 시간표 ----------
-  function table(title, sub, rows) {
-    return '<div class="card tt"><h3>' + esc(title) + "</h3>" +
+  function table(title, sub, rows, cls) {
+    return '<div class="card tt ' + (cls || "") + '"><h3>' + esc(title) + "</h3>" +
       (sub ? '<p class="hint">' + esc(sub) + "</p>" : "") +
       '<div class="tt-grid">' + rows.map(function (r) {
         return "<span><b>" + esc(r[0]) + "</b> <small>" + esc(r[1]) + "</small></span>";
@@ -269,16 +281,18 @@
     if (!dep.length && !arr.length) {
       h += '<div class="card"><p class="empty">열차 시간표가 아직 등록되지 않았어요.</p></div>';
     }
-    if (dep.length) {
-      h += table("용문역 출발 (청량리·문산 방면)", "용문역 출발 시각", dep.map(function (t) {
-        return [t.t, t.type === "경의중앙선" ? "전철 " + t.to + "행" : t.type + " " + t.no];
-      }));
-    }
-    if (arr.length) {
-      h += table("용문역 도착", "출발역 시각 → 용문 도착", arr.map(function (t) {
-        return [t.fromT + "→" + t.t, (t.type === "경의중앙선" ? "전철 " : t.type + " ") + t.from + " 출발"];
-      }));
-    }
+    [
+      { title: "🚆 기차 용문역 출발 (청량리 방면)", kind: "train", list: dep.filter(function (t) { return !isSubway(t); }), sub: "용문역 출발 시각" },
+      { title: "🚇 전철 용문역 출발 (문산 방면)", kind: "subway", list: dep.filter(isSubway), sub: "용문역 출발 시각" },
+      { title: "🚆 기차 용문역 도착 (청량리역 출발)", kind: "train", list: arr.filter(function (t) { return !isSubway(t); }), sub: "청량리 출발 → 용문 도착" },
+      { title: "🚇 전철 용문역 도착 (양평역 출발)", kind: "subway", list: arr.filter(isSubway), sub: "양평 출발 → 용문 도착" },
+    ].forEach(function (g) {
+      if (!g.list.length) return;
+      h += table(g.title, g.sub, g.list.map(function (t) {
+        var time = t.fromT ? t.fromT + "→" + t.t : t.t;
+        return [time, isSubway(t) ? t.to + "행" : t.type + " " + t.no];
+      }), "kind-" + g.kind);
+    });
     document.getElementById("all-tables").innerHTML = h;
   }
 
