@@ -152,3 +152,4 @@ input[type="time"]:focus { outline: none; border-color: var(--accent); }
 }
 .tt.kind-train, .tt.kind-subway { border-top: 5px solid var(--kind); }
 .tt[class*="kind-"] h3 { color: var(--kind); }
+.wait { font-size: .85rem; font-weight: 700; color: #b45309; white-space: nowrap; }

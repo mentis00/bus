@@ -28,6 +28,12 @@
     var h = Math.floor(min / 60), m = min % 60;
     return h + "시간" + (m ? " " + m + "분" : "");
   }
+  // 22~32분 / 1시간 5분~1시간 15분
+  function durRange(a, b) {
+    if (a === b) return dur(a);
+    if (b < 60) return a + "~" + b + "분";
+    return dur(a) + "~" + dur(b);
+  }
   function nowMin() {
     var d = new Date();
     return d.getHours() * 60 + d.getMinutes();
@@ -191,7 +197,8 @@
       var spare = [trainMin - o.st[1], trainMin - o.st[0]];
       html += '<div class="card result' + (i === 0 ? " best" : "") + '">' +
         (i === 0 ? '<span class="badge">추천</span>' : '<span class="badge alt">더 일찍</span>') +
-        '<h3><span class="bus-no">' + esc(o.no) + "</span>번 버스</h3>" +
+        '<h3><span class="bus-no">' + esc(o.no) + "</span>번 버스 " +
+        '<span class="wait">(대기시간 : ' + durRange(spare[0], spare[1]) + ")</span></h3>" +
         '<ol class="steps">' +
         "<li><b>" + fmt(o.hall[0] - 5) + "</b>까지 조현리마을회관 정류장에 나가세요" +
         "<small>버스 도착 예상 " + range(o.hall[0], o.hall[1]) + " (" + esc(o.origin) + " " + fmt(o.dep) + " 출발)</small></li>" +
