@@ -201,7 +201,7 @@
       html += '<div class="card result' + (i === 0 ? " best" : "") + '">' +
         (i === 0 ? '<span class="badge">추천</span>' : '<span class="badge alt">더 일찍</span>') +
         '<h3><span class="bus-no">' + esc(o.no) + "</span>번 버스 " +
-        '<span class="wait">(대기시간 : ' + durRange(spare[0], spare[1]) + ")</span></h3>" +
+        '<span class="wait">(버스 도착 후 열차 대기 ' + durRange(spare[0], spare[1]) + ")</span></h3>" +
         '<ol class="steps">' +
         "<li><b>" + fmt(o.hall[0] - 5) + "</b>까지 조현리마을회관 정류장에 나가세요" +
         "<small>버스 도착 예상 " + range(o.hall[0], o.hall[1]) + " (" + esc(o.origin) + " " + fmt(o.dep) + " 출발)</small></li>" +
@@ -232,7 +232,7 @@
       list.slice(0, 3).forEach(function (o, i) {
         html += "<li" + (i === 0 ? ' class="first"' : "") + ">" +
           '<div class="bus-line"><span class="bus-no">' + esc(o.no) + "</span>번 버스 " +
-          '<span class="wait">(대기시간 : ' + durRange(o.st[0] - trainMin, o.st[1] - trainMin) + ")</span></div>" +
+          '<span class="wait">(열차 도착 후 약 ' + durRange(o.st[0] - trainMin, o.st[1] - trainMin) + " 대기)</span></div>" +
           "<div><b>" + esc(r.stop || "용문역") + " " + range(o.st[0], o.st[1]) + "</b> 도착 예상" +
           "<small>" + esc(r.origin) + " " + fmt(o.dep) + " 출발" +
           (r.dest === "조현리마을회관"
