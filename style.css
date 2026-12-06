@@ -121,11 +121,10 @@ input[type="time"]:focus { outline: none; border-color: var(--accent); }
 .note { color: #b45309; font-size: .8rem; font-weight: 700; }
 .opts { list-style: none; margin: 0; padding: 0; }
 .opts li {
-  display: flex; gap: 10px; align-items: flex-start;
-  padding: 8px 0; border-top: 1px dashed var(--line);
+  padding: 10px 0; border-top: 1px dashed var(--line);
 }
+.bus-line { font-weight: 700; margin-bottom: 4px; }
 .opts li:first-child { border-top: 0; }
-.opts li .bus-no { flex: none; margin-top: 2px; }
 .opts li:not(.first) .bus-no { background: #8fa8d6; }
 
 .tt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 4px 12px; }

@@ -32,6 +32,9 @@
   function durRange(a, b) {
     if (a === b) return dur(a);
     if (b < 60) return a + "~" + b + "분";
+    if (Math.floor(a / 60) === Math.floor(b / 60)) {
+      return Math.floor(a / 60) + "시간 " + (a % 60) + "~" + (b % 60) + "분";
+    }
     return dur(a) + "~" + dur(b);
   }
   function nowMin() {
@@ -227,11 +230,11 @@
       }
       html += '<ul class="opts">';
       list.slice(0, 3).forEach(function (o, i) {
-        var wait = o.st[0] - trainMin;
         html += "<li" + (i === 0 ? ' class="first"' : "") + ">" +
-          '<span class="bus-no">' + esc(o.no) + "</span>" +
+          '<div class="bus-line"><span class="bus-no">' + esc(o.no) + "</span>번 버스 " +
+          '<span class="wait">(대기시간 : ' + durRange(o.st[0] - trainMin, o.st[1] - trainMin) + ")</span></div>" +
           "<div><b>" + esc(r.stop || "용문역") + " " + range(o.st[0], o.st[1]) + "</b> 도착 예상" +
-          "<small>" + esc(r.origin) + " " + fmt(o.dep) + " 출발 · 열차 도착 후 약 " + dur(wait) + " 대기" +
+          "<small>" + esc(r.origin) + " " + fmt(o.dep) + " 출발" +
           (r.dest === "조현리마을회관"
             ? " · 마을회관 도착 약 " + ((r.hallArrive && r.hallArrive[o.no])
                 ? range(o.dep + r.hallArrive[o.no][0], o.dep + r.hallArrive[o.no][1])
