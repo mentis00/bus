@@ -94,7 +94,7 @@
         var items = list.filter(function (t) { return t.dir === dir; });
         if (!items.length) return;
         html += '<div class="dir"><span class="dir-name">' +
-          (dir === "상행" ? "⬅ 서울 방면" : "➡ 지평·원주 방면") + "</span><div class=\"chips\">";
+          (dir === "상행" ? "⬅ 청량리(서울) 방면" : "➡ 지평·원주 방면") + "</span><div class=\"chips\">";
         items.forEach(function (t) {
           var past = toMin(t.t) < now ? " past" : "";
           var sel = input.value === t.t ? " on" : "";
@@ -242,7 +242,7 @@
       if (!list.length) return;
       any = true;
       h += table(names[d], T.updated || "", list.map(function (t) {
-        return [t.t, [t.dir, t.type, t.to].filter(Boolean).join(" · ")];
+        return [t.t, [t.dir, t.type + (t.no ? " " + t.no : ""), t.to].filter(Boolean).join(" · ")];
       }));
     });
     if (!any) h += '<div class="card"><p class="empty">열차 시간표가 아직 등록되지 않았어요.</p></div>';
