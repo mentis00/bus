@@ -8,7 +8,9 @@
 
 ## 시간표 수정
 - 버스: `data/bus.js` (평일·주말 동일)
-- 열차: `data/trains.js` (평일 / 토요일 / 일·공휴일). [코레일 일반열차 시각표](https://www.korail.com/ticket/reserve/train-timeTable) 중앙선의 용문역 시각(무궁화·ITX-마음). 경의중앙선 전철은 아직 없음.
+- 열차: `data/trains.js` (평일 / 토요일 / 일·공휴일). [코레일 시각표](https://www.korail.com/ticket/reserve/train-timeTable) 엑셀에서 뽑음.
+  - 용문 출발(depart): 일반열차(무궁화·ITX-마음) 청량리 방향 + 경의중앙선 문산 방향 (지평 방향 제외)
+  - 용문 도착(arrive): 청량리 출발 일반열차 + 양평 출발 경의중앙선
 
 ## 계산 기준
 - 조현리마을회관 ↔ 용문역 버스 이동: 10분

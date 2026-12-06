@@ -36,6 +36,7 @@
   // ---------- 상태 ----------
   var state = {
     tab: "go",
+    sel: { go: null, back: null }, // 고른 열차 번호
     day: (function () {
       var w = new Date().getDay();
       return w === 0 ? "holiday" : w === 6 ? "saturday" : "weekday";
@@ -52,7 +53,6 @@
     document.querySelectorAll(".panel").forEach(function (p) {
       p.hidden = p.dataset.panel !== name;
     });
-    document.getElementById("controls").hidden = name === "all";
     if (location.hash !== "#" + name) history.replaceState(null, "", "#" + name);
   }
   tabs.forEach(function (b) {
@@ -67,40 +67,67 @@
       b.classList.toggle("on", b.dataset.day === d);
     });
     renderTrainPicks();
+    renderAll();
   }
   dayBtns.forEach(function (b) {
     b.addEventListener("click", function () { setDay(b.dataset.day); });
   });
 
   // ---------- 열차 선택 ----------
-  function trainsOf(day) {
-    return (T[day] || []).slice().sort(function (a, b) { return toMin(a.t) - toMin(b.t); });
+  // 새벽 3시 전 시각(자정 넘은 막차)은 그날 밤 24시 이후로 셈
+  function sortKey(hhmm) {
+    var m = toMin(hhmm);
+    return m < 180 ? m + 1440 : m;
   }
+  function trainsOf(kind, day) {
+    var src = (T[kind] && T[kind][day]) || [];
+    return src.slice().sort(function (a, b) {
+      return sortKey(a.fromT || a.t) - sortKey(b.fromT || b.t);
+    });
+  }
+  var GROUPS = {
+    go: {
+      kind: "depart",
+      groups: [
+        { name: "🚆 일반열차 · 청량리 방면", test: function (t) { return t.type !== "경의중앙선"; } },
+        { name: "🚇 경의중앙선 · 문산 방면", test: function (t) { return t.type === "경의중앙선"; } },
+      ],
+    },
+    back: {
+      kind: "arrive",
+      groups: [
+        { name: "🚆 청량리역 출발 일반열차", test: function (t) { return t.from === "청량리"; } },
+        { name: "🚇 양평역 출발 경의중앙선", test: function (t) { return t.from === "양평"; } },
+      ],
+    },
+  };
 
   function renderTrainPicks() {
-    var list = trainsOf(state.day);
     document.querySelectorAll(".train-pick").forEach(function (box) {
       var mode = box.dataset.for;
+      var cfg = GROUPS[mode];
+      var list = trainsOf(cfg.kind, state.day);
       var input = document.getElementById(mode + "-time");
       if (!list.length) {
         box.innerHTML =
           '<p class="empty">열차 시간표가 아직 등록되지 않았어요. 아래에 시간을 직접 입력해 주세요.</p>';
         return;
       }
-      var dirs = ["상행", "하행"];
       var html = "";
       var now = nowMin();
-      dirs.forEach(function (dir) {
-        var items = list.filter(function (t) { return t.dir === dir; });
+      cfg.groups.forEach(function (g) {
+        var items = list.filter(g.test);
         if (!items.length) return;
-        html += '<div class="dir"><span class="dir-name">' +
-          (dir === "상행" ? "⬅ 청량리(서울) 방면" : "➡ 지평·원주 방면") + "</span><div class=\"chips\">";
+        html += '<div class="dir"><span class="dir-name">' + esc(g.name) + '</span><div class="chips">';
         items.forEach(function (t) {
-          var past = toMin(t.t) < now ? " past" : "";
-          var sel = input.value === t.t ? " on" : "";
-          html += '<button class="chip' + past + sel + '" data-t="' + esc(t.t) + '">' +
-            "<b>" + esc(t.t) + "</b><small>" + esc(t.type || "") +
-            (t.to ? " · " + esc(t.to) : "") + "</small></button>";
+          var big = mode === "back" ? t.fromT : t.t;
+          var past = sortKey(big) < now ? " past" : "";
+          var sel = state.sel[mode] === t.no ? " on" : "";
+          var small = mode === "back"
+            ? "용문 " + t.t + " 도착"
+            : (t.type === "경의중앙선" ? t.to + "행" : t.type);
+          html += '<button class="chip' + past + sel + '" data-t="' + esc(t.t) + '" data-no="' + esc(t.no) + '">' +
+            "<b>" + esc(big) + "</b><small>" + esc(small) + "</small></button>";
         });
         html += "</div></div>";
       });
@@ -108,6 +135,7 @@
       box.querySelectorAll(".chip").forEach(function (c) {
         c.addEventListener("click", function () {
           input.value = c.dataset.t;
+          state.sel[mode] = c.dataset.no;
           box.querySelectorAll(".chip").forEach(function (x) { x.classList.toggle("on", x === c); });
           compute(mode);
         });
@@ -199,15 +227,16 @@
     var v = document.getElementById(mode + "-time").value;
     var out = document.getElementById(mode + "-result");
     if (!v) { out.innerHTML = ""; return; }
-    var m = toMin(v);
+    var m = sortKey(v);
     out.innerHTML = mode === "go" ? renderGo(m) : renderBack(m);
   }
 
   ["go", "back"].forEach(function (mode) {
     var input = document.getElementById(mode + "-time");
     input.addEventListener("input", function () {
+      state.sel[mode] = null;
       document.querySelectorAll('.train-pick[data-for="' + mode + '"] .chip').forEach(function (c) {
-        c.classList.toggle("on", c.dataset.t === input.value);
+        c.classList.remove("on");
       });
       compute(mode);
     });
@@ -235,17 +264,21 @@
     });
 
     var names = { weekday: "평일", saturday: "토요일", holiday: "일·공휴일" };
-    h += '<h2 class="sec">🚆 용문역 열차</h2>';
-    var any = false;
-    Object.keys(names).forEach(function (d) {
-      var list = trainsOf(d);
-      if (!list.length) return;
-      any = true;
-      h += table(names[d], T.updated || "", list.map(function (t) {
-        return [t.t, [t.dir, t.type + (t.no ? " " + t.no : ""), t.to].filter(Boolean).join(" · ")];
+    var dep = trainsOf("depart", state.day), arr = trainsOf("arrive", state.day);
+    h += '<h2 class="sec">🚆 용문역 열차 (' + names[state.day] + ")</h2>";
+    if (!dep.length && !arr.length) {
+      h += '<div class="card"><p class="empty">열차 시간표가 아직 등록되지 않았어요.</p></div>';
+    }
+    if (dep.length) {
+      h += table("용문역 출발 (청량리·문산 방면)", "용문역 출발 시각", dep.map(function (t) {
+        return [t.t, t.type === "경의중앙선" ? "전철 " + t.to + "행" : t.type + " " + t.no];
       }));
-    });
-    if (!any) h += '<div class="card"><p class="empty">열차 시간표가 아직 등록되지 않았어요.</p></div>';
+    }
+    if (arr.length) {
+      h += table("용문역 도착", "출발역 시각 → 용문 도착", arr.map(function (t) {
+        return [t.fromT + "→" + t.t, (t.type === "경의중앙선" ? "전철 " : t.type + " ") + t.from + " 출발"];
+      }));
+    }
     document.getElementById("all-tables").innerHTML = h;
   }
 
