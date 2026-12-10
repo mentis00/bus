@@ -235,7 +235,8 @@
       var latest = trainMin - BUFFER - walk;
       g.times.forEach(function (tm) {
         var dep = toMin(tm[0]);
-        var hall = [dep + g.hallOffset[0], dep + g.hallOffset[1]];
+        var ho = (g.hallOffsetByTime && g.hallOffsetByTime[tm[0]]) || g.hallOffset;
+        var hall = [dep + ho[0], dep + ho[1]];
         var ts = g.toStop || [B.hallToStation, B.hallToStation];
         var st = [hall[0] + ts[0], hall[1] + ts[1]];
         if (st[1] <= latest) {
@@ -391,8 +392,10 @@
     B.fromHall.forEach(function (g) {
       var ts = g.toStop ? g.toStop.join("~") : B.hallToStation;
       h += table(g.name + (g.stop ? " → " + g.stop : ""), g.origin + " 출발 시각 · 조현리마을회관" + (g.board ? " " + g.board : "") +
-        " 도착 약 " + g.hallOffset.join("~") +
-        "분 후 · " + (g.stop ? g.stop + "까지 +" + ts + "분, 용문역까지 걸어서 " + B.walkButcher + "분"
+        " 도착 약 " + g.hallOffset.join("~") + "분 후" +
+        (g.hallOffsetByTime ? " (" + Object.keys(g.hallOffsetByTime).map(function (k) {
+          return k + " 출발은 " + g.hallOffsetByTime[k].join("~") + "분";
+        }).join(", ") + ")" : "") + " · " + (g.stop ? g.stop + "까지 +" + ts + "분, 용문역까지 걸어서 " + B.walkButcher + "분"
           : "용문역까지 +" + B.hallToStation + "분"), g.times);
     });
 
