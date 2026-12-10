@@ -39,7 +39,8 @@
   }
   function nowMin() {
     var d = new Date();
-    return d.getHours() * 60 + d.getMinutes();
+    var m = d.getHours() * 60 + d.getMinutes();
+    return m < 180 ? m + 1440 : m; // 새벽 3시 전은 전날 밤으로 계산 (열차 시간과 같은 기준)
   }
 
   // ---------- 오늘 요일 (공휴일은 data/holidays.js) ----------
@@ -191,9 +192,22 @@
   }
 
   // ---------- 1. 열차 타러 갈 때: 조현리 → 용문역 ----------
-  function goOptions(trainMin) {
+  // 오늘 날짜로 보고 있고 열차가 아직 안 지났으면 지금 시각(분), 아니면 null (다른 날 계획 → 시간표대로)
+  function nowFor(trainMin, slack) {
+    if (state.day !== autoDay()) return null;
+    var now = nowMin();
+    return trainMin >= now - (slack || 0) ? now : null;
+  }
+  function nowNote(now, cut) {
+    return now !== null && cut
+      ? '<p class="hint now-note">⏰ 지금 ' + fmt(now) + " 기준이라 이미 지나간 버스 " + cut + "대는 뺐어요.</p>"
+      : "";
+  }
+
+  function goOptions(trainMin, now) {
     // 이 시각까지 버스에서 내려야 함 (장날엔 정육점에서 용문역까지 걷는 시간 빼기)
     var latest = trainMin - BUFFER - (state.market ? B.walkButcher : 0);
+    goOptions.cut = 0;
     var opts = [];
     B.fromHall.forEach(function (g) {
       g.times.forEach(function (tm) {
@@ -201,6 +215,8 @@
         var hall = [dep + g.hallOffset[0], dep + g.hallOffset[1]];
         var st = [hall[0] + B.hallToStation, hall[1] + B.hallToStation];
         if (st[1] <= latest) {
+          // 이미 마을회관을 지나간 버스는 제외
+          if (now !== null && hall[1] < now) { goOptions.cut++; return; }
           opts.push({ no: tm[1], origin: g.origin, dep: dep, hall: hall, st: st });
         }
       });
@@ -210,12 +226,18 @@
   }
 
   function renderGo(trainMin) {
-    var opts = goOptions(trainMin);
+    var now = nowFor(trainMin, 0);
+    var opts = goOptions(trainMin, now);
+    if (!opts.length && goOptions.cut) {
+      return '<div class="card result none"><h3>😢 지금 나가도 이 열차에 맞출 버스가 없어요</h3>' +
+        "<p>지금(" + fmt(now) + ") 이후 마을회관에 오는 버스로는 " + fmt(trainMin) +
+        " 열차 시간에 못 맞춰요. 택시나 다른 교통편을 알아봐 주세요.</p></div>";
+    }
     if (!opts.length) {
       return '<div class="card result none"><h3>😢 이 열차 시간에 맞출 수 있는 버스가 없어요</h3>' +
         "<p>조현리마을회관에서 용문역 방면 첫 버스는 이것보다 늦게 도착해요. 택시나 다른 교통편을 알아봐 주세요.</p></div>";
     }
-    var html = "";
+    var html = nowNote(now, goOptions.cut);
     opts.slice(0, 3).forEach(function (o, i) {
       var walk = state.market ? B.walkButcher : 0;
       var spare = [trainMin - o.st[1] - walk, trainMin - o.st[0] - walk]; // 용문역에 걸어 도착한 뒤 열차까지
@@ -248,6 +270,9 @@
 
   // ---------- 2. 열차에서 내린 뒤: 용문역 → 조현리 / 촌장골 ----------
   function renderBack(trainMin) {
+    // 방금 내린 열차(30분 이내)도 지금 시각 기준으로 계산
+    var now = nowFor(trainMin, 30);
+    var cutAll = 0;
     var html = "";
     B.fromStation.forEach(function (r) {
       // 정육점에서 탈 때는 용문역에서 걸어가는 시간 더하기 (평소 정육점 노선, 장날 전체)
@@ -257,6 +282,11 @@
         var dep = toMin(tm[0]);
         return { no: tm[1], dep: dep, st: [dep + r.stationOffset[0], dep + r.stationOffset[1]] };
       }).filter(function (o) { return o.st[0] >= ready; });
+      if (now !== null) {
+        var before = list.length;
+        list = list.filter(function (o) { return o.st[1] >= now; }); // 이미 정류장을 지나간 버스 제외
+        cutAll += before - list.length;
+      }
 
       html += '<div class="card result' + (list.length ? " best" : " none") + '">' +
         "<h3>" + esc(routeName(r)) + (r.note ? ' <small class="note">' + esc(r.note) + "</small>" : "") +
@@ -280,7 +310,7 @@
       });
       html += "</ul></div>";
     });
-    return html;
+    return nowNote(now, cutAll) + html;
   }
 
   function compute(mode) {
