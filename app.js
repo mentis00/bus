@@ -225,6 +225,11 @@
     return html;
   }
 
+  // 정류장 출발 후 목적지 도착까지(분)
+  function destOff(r, no) {
+    return (r.destOffsetByNo && r.destOffsetByNo[no]) || r.destOffset || null;
+  }
+
   // ---------- 2. 열차에서 내린 뒤: 용문역 → 조현리 / 촌장골 ----------
   function renderBack(trainMin) {
     var ready = trainMin + BUFFER;
@@ -248,10 +253,9 @@
           '<span class="wait">(열차 도착 후 약 ' + durRange(o.st[0] - trainMin, o.st[1] - trainMin) + " 대기)</span></div>" +
           "<div><b>" + esc(r.stop || "용문역") + " " + range(o.st[0], o.st[1]) + "</b> 도착 예상" +
           "<small>" + esc(r.origin) + " " + fmt(o.dep) + " 출발" +
-          (r.dest === "조현리마을회관"
-            ? " · 마을회관 도착 약 " + ((r.hallArrive && r.hallArrive[o.no])
-                ? range(o.dep + r.hallArrive[o.no][0], o.dep + r.hallArrive[o.no][1])
-                : range(o.st[0] + B.hallToStation, o.st[1] + B.hallToStation))
+          (destOff(r, o.no)
+            ? " · " + (r.dest === "조현리마을회관" ? "마을회관" : r.dest) + " 도착 약 " +
+              range(o.st[0] + destOff(r, o.no)[0], o.st[1] + destOff(r, o.no)[1])
             : "") +
           "</small></div></li>";
       });
@@ -300,7 +304,11 @@
     var h = '<h2 class="sec">🔵 용문역(정육점)에서 출발</h2>';
     B.fromStation.forEach(function (r) {
       h += table(r.name + (r.note ? " (" + r.note + ")" : ""),
-        r.origin + " 출발 시각 · " + (r.stop || "용문역") + " 도착 약 " + r.stationOffset.join("~") + "분 후", r.times);
+        r.origin + " 출발 시각 · " + (r.stop || "용문역") + " 도착 약 " + r.stationOffset.join("~") + "분 후" +
+        (r.destOffset ? " · " + r.dest + "까지 " + r.destOffset.join("~") + "분" : "") +
+        (r.destOffsetByNo ? " (" + Object.keys(r.destOffsetByNo).map(function (k) {
+          return k + "번 " + r.destOffsetByNo[k].join("~") + "분";
+        }).join(", ") + ")" : ""), r.times);
     });
     h += '<h2 class="sec">🏡 조현리마을회관에서 용문역으로</h2>';
     B.fromHall.forEach(function (g) {
