@@ -163,6 +163,9 @@ input[type="time"]:focus { outline: none; border-color: var(--accent); }
 }
 .chip.next { border-width: 2px; border-color: var(--kind, var(--ink)); }
 .chips { padding-top: 12px; }
+@media (pointer: fine) { .chips { cursor: grab; } }
+.chips.dragging { cursor: grabbing; scroll-behavior: auto; user-select: none; }
+.chips.dragging .chip { pointer-events: none; }
 
 /* 실시간 버스 */
 .live { border: 2px solid #2f6fd6; }

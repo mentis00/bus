@@ -430,6 +430,35 @@
       "오늘은 공휴일(<b>" + esc(todayHoliday) + "</b>)이라 일·공휴일 열차 시간으로 보여 드려요. 버스 시간은 요일과 관계없이 같아요.";
   }
   setDay(state.day);
+  // ---------- 컴퓨터: 열차 목록을 마우스로 끌어서 가로 스크롤 ----------
+  (function () {
+    var drag = null, moved = false;
+    document.addEventListener("pointerdown", function (e) {
+      if (e.pointerType !== "mouse" || e.button !== 0) return;
+      var row = e.target.closest(".chips");
+      if (!row) return;
+      drag = { row: row, x: e.clientX, left: row.scrollLeft };
+      moved = false;
+    });
+    document.addEventListener("pointermove", function (e) {
+      if (!drag) return;
+      var dx = e.clientX - drag.x;
+      if (!moved && Math.abs(dx) < 5) return; // 살짝 움직인 건 클릭으로
+      if (!moved) { moved = true; drag.row.classList.add("dragging"); }
+      drag.row.scrollLeft = drag.left - dx;
+      e.preventDefault();
+    });
+    document.addEventListener("pointerup", function () {
+      if (!drag) return;
+      drag.row.classList.remove("dragging");
+      drag = null;
+    });
+    // 끌고 난 뒤 손을 뗄 때 열차가 선택되지 않게
+    document.addEventListener("click", function (e) {
+      if (moved && e.target.closest(".chips")) { e.stopPropagation(); e.preventDefault(); moved = false; }
+    }, true);
+  })();
+
   setMarket(state.market);
   renderAll();
   var start = (location.hash || "").slice(1);
