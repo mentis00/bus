@@ -11,6 +11,12 @@
 //   GET /arrivals?stops=45872,45928,45214   정류장 번호(5자리)별 도착 정보
 //   GET /raw?stop=45872                     공공데이터 원본 응답 (문제 확인용, 키는 안 보임)
 //   GET /route?id=241234567                 노선 정류장 목록 + 지금 버스 위치 (버스 눌렀을 때 노선도)
+//
+// 운행 기록 모으기 (선택 — 시간대별 도착 예상을 정확히 하려고 한 달 정도 모음)
+//   D1 데이터베이스를 DB 라는 이름으로 연결하고, Cron Trigger "* * * * *" 를 추가하면
+//   시간표상 버스가 다니는 시간에만 COLLECT_EVERY 분마다 버스 위치를 저장한다.
+//   GET /collect/status                     오늘·전체 저장 개수 (잘 모이는지 확인)
+//   GET /collect/export?from=2026-12-11&to=2027-01-10   저장한 기록 CSV (정류장 이름 포함)
 
 const API = "https://apis.data.go.kr/6410000";
 // 도착 정보 캐시(초). 공공데이터 하루 한도(기능별 1000회)를 아끼려고 여러 사람이 같은 결과를 나눠 씀
@@ -47,12 +53,116 @@ export default {
         if (!/^\d{6,12}$/.test(id)) return json({ error: "id=노선ID 를 넣어 주세요." }, 400, cors);
         return json(await routeMap(id, env, ctx), 200, cors, ARRIVAL_TTL);
       }
+      if (url.pathname === "/collect/status") return json(await collectStatus(env), 200, cors);
+      if (url.pathname === "/collect/export") return await collectExport(url, env, ctx, cors);
       return json({ ok: true, usage: "/arrivals?stops=45872,45928,45214" }, 200, cors);
     } catch (e) {
       return json({ error: String(e && e.message || e) }, 502, cors);
     }
   },
+
+  // Cron Trigger (매분) → 운행 기록 모으기
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(collect(env, ctx).catch((e) => console.log("collect error", e)));
+  },
 };
+
+// ---------- 운행 기록 모으기 ----------
+// 노선별 용문터미널 출발 시각 (사이트 시간표와 같게). 이 시각 -5분 ~ +80분 동안만 위치를 저장
+const SCHEDULE = {
+  "7": ["07:15"],
+  "7-8": ["10:30", "15:00", "16:30", "20:00", "21:00"],
+  "77-8": ["08:30", "12:00", "14:00"],
+  "7-5": ["07:00", "07:15", "09:40", "11:00", "12:30", "14:00", "18:30"],
+  "77-5": ["16:00"],
+  "77-1": ["07:35"],
+  "77-10": ["17:20"],
+  "7-4": ["07:50", "09:20", "11:00", "13:00", "16:00", "17:00", "18:00", "19:00"],
+};
+const WINDOW = [-5, 80];
+// 몇 분마다 저장할지 (3분이면 위치 조회 하루 약 700회 → 개발계정 한도 1000회 안)
+const COLLECT_EVERY = 3;
+
+function kst(d = new Date()) {
+  const k = new Date(d.getTime() + 9 * 3600 * 1000);
+  return { day: k.toISOString().slice(0, 10), min: k.getUTCHours() * 60 + k.getUTCMinutes(), hm: k.toISOString().slice(11, 16) };
+}
+function hmToMin(t) { const [h, m] = t.split(":").map(Number); return h * 60 + m; }
+
+async function ensureTable(env) {
+  await env.DB.prepare(
+    "CREATE TABLE IF NOT EXISTS samples (day TEXT, hm TEXT, ts INTEGER, route TEXT, plate TEXT, seq INTEGER, station TEXT)"
+  ).run();
+  await env.DB.prepare("CREATE INDEX IF NOT EXISTS samples_day ON samples(day)").run();
+}
+
+// 노선 번호 → 노선 ID (양평 노선, 하루 캐시)
+async function routeIdOf(name, env, ctx) {
+  const body = await gbis("busrouteservice/v2/getBusRouteListv2", { keyword: name }, env, ctx, 86400);
+  const r = list(body, "busRouteList").find((x) => String(x.routeName) === name && String(x.regionName || "").includes("양평"))
+    || list(body, "busRouteList").find((x) => String(x.routeName) === name);
+  return r ? String(r.routeId) : "";
+}
+
+async function collect(env, ctx) {
+  if (!env.DB) return;
+  const now = kst();
+  if (now.min % COLLECT_EVERY !== 0) return;
+  const routes = Object.keys(SCHEDULE).filter((r) => SCHEDULE[r].some((t) => {
+    const d = now.min - hmToMin(t);
+    return d >= WINDOW[0] && d <= WINDOW[1];
+  }));
+  if (!routes.length) return;
+  await ensureTable(env);
+  const ts = Date.now();
+  const rows = [];
+  for (const name of routes) {
+    const routeId = await routeIdOf(name, env, ctx);
+    if (!routeId) continue;
+    const body = await gbis("buslocationservice/v2/getBusLocationListv2", { routeId }, env, ctx, 60);
+    for (const b of list(body, "busLocationList")) {
+      rows.push(env.DB.prepare("INSERT INTO samples VALUES (?, ?, ?, ?, ?, ?, ?)")
+        .bind(now.day, now.hm, ts, name, b.plateNo || "", num(b.stationSeq), String(b.stationId || "")));
+    }
+  }
+  if (rows.length) await env.DB.batch(rows);
+}
+
+async function collectStatus(env) {
+  if (!env.DB) return { ok: false, error: "D1 데이터베이스(DB)가 연결되지 않았어요." };
+  await ensureTable(env);
+  const today = kst().day;
+  const t = await env.DB.prepare("SELECT COUNT(*) n, COUNT(DISTINCT route||plate) buses FROM samples WHERE day = ?").bind(today).first();
+  const all = await env.DB.prepare("SELECT COUNT(*) n, COUNT(DISTINCT day) days, MIN(day) first, MAX(day) last FROM samples").first();
+  const last = await env.DB.prepare("SELECT day, hm, route, plate, seq FROM samples ORDER BY ts DESC LIMIT 5").all();
+  return { ok: true, today: { day: today, samples: t.n, buses: t.buses }, all, recent: last.results, every: COLLECT_EVERY + "분" };
+}
+
+async function collectExport(url, env, ctx, cors) {
+  if (!env.DB) return json({ error: "D1 데이터베이스(DB)가 연결되지 않았어요." }, 400, cors);
+  const from = url.searchParams.get("from") || "2000-01-01";
+  const to = url.searchParams.get("to") || "2999-12-31";
+  const res = await env.DB.prepare(
+    "SELECT day, hm, route, plate, seq FROM samples WHERE day BETWEEN ? AND ? ORDER BY route, day, plate, ts"
+  ).bind(from, to).all();
+  // 노선별 정류장 순번 → 번호·이름
+  const names = {};
+  for (const r of new Set(res.results.map((x) => x.route))) {
+    const id = await routeIdOf(r, env, ctx);
+    const body = id ? await gbis("busrouteservice/v2/getBusRouteStationListv2", { routeId: id }, env, ctx, 86400) : null;
+    names[r] = {};
+    for (const s of list(body, "busRouteStationList")) names[r][num(s.stationSeq)] = [String(s.mobileNo || "").trim(), s.stationName || ""];
+  }
+  const lines = ["day,time,route,plate,seq,stop_no,stop_name"];
+  for (const x of res.results) {
+    const n = (names[x.route] || {})[x.seq] || ["", ""];
+    lines.push([x.day, x.hm, x.route, x.plate, x.seq, n[0], '"' + String(n[1]).replace(/"/g, "'") + '"'].join(","));
+  }
+  return new Response("\ufeff" + lines.join("\n"), {
+    headers: { ...cors, "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": 'attachment; filename="bus-' + from + "_" + to + '.csv"' },
+  });
+}
 
 // ---------- GBIS 호출 (Cloudflare 캐시 사용) ----------
 async function gbis(path, params, env, ctx, ttl) {
