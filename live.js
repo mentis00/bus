@@ -102,7 +102,7 @@
     return ' class="tap" tabindex="0" role="button" data-route="' + esc(route) + '" data-rid="' + esc(routeId) +
       '" data-plate="' + esc(plate || "") + '" data-pos="' + (pos == null ? "" : pos) + '"';
   }
-  var MY_STOPS = { "45872": 1, "45871": 1, "45213": 1, "45214": 1, "45928": 1, "45224": 1, "45242": 1 };
+  var MY_STOPS = { "45872": 1, "45871": 1, "45213": 1, "45214": 1, "45928": 1, "45242": 1 };
   var sheet = document.createElement("div");
   sheet.className = "route-sheet";
   sheet.hidden = true;
