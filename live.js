@@ -47,7 +47,10 @@
         return;
       }
       var html = "";
+      var market = window.BUS_APP && window.BUS_APP.isMarket();
+      if (market && tab === "back") html += '<p class="market-hint">🛒 장날이라 용문역에는 버스가 서지 않아요. 정육점에서 타세요.</p>';
       (CFG.stops[tab] || []).forEach(function (s) {
+        if (market && (CFG.marketHide || []).indexOf(s.no) >= 0) return;
         var st = lastData.stops && lastData.stops[s.no];
         html += '<div class="live-stop"><div class="live-stop-name">' + esc(s.label) + "</div>";
         if (!st || st.error) {
@@ -98,6 +101,7 @@
     clearInterval(timer);
     timer = setInterval(load, (CFG.refreshSec || 30) * 1000);
   }
+  window.addEventListener("marketchange", render);
   document.addEventListener("visibilitychange", function () { if (!document.hidden) load(); });
   document.querySelectorAll(".tabs [role=tab]").forEach(function (b) {
     b.addEventListener("click", function () { load(); });

@@ -55,10 +55,16 @@
     return w === 0 ? "holiday" : w === 6 ? "saturday" : "weekday";
   }
 
+  // ---------- 용문 장날 (5·10일장: 날짜 끝자리 5, 0) ----------
+  // 장날에는 용문역 정류장 대신 (구)용문터미널.용문역입구(정육점)에서 타고 내림
+  var MARKET_STOP = "정육점";
+  function isMarketDay(d) { return d.getDate() % 5 === 0; }
+
   // ---------- 상태 ----------
   var state = {
     tab: "go",
     sel: { go: null, back: null }, // 고른 열차 번호
+    market: isMarketDay(new Date()),
     day: autoDay(),
   };
 
@@ -218,12 +224,19 @@
         '<ol class="steps">' +
         "<li><b>" + fmt(o.hall[0] - 5) + "</b>까지 조현리마을회관 정류장에 나가세요" +
         "<small>버스 도착 예상 " + range(o.hall[0], o.hall[1]) + " (" + esc(o.origin) + " " + fmt(o.dep) + " 출발)</small></li>" +
-        "<li>용문역 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
-        "<small>열차 출발 " + fmt(trainMin) + "까지 최소 " + dur(spare[0]) + " 여유</small></li>" +
+        (state.market
+          ? "<li>🛒 장날: <b>정육점((구)용문터미널.용문역입구)</b> 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
+            "<small>용문역까지 걸어가세요 · 열차 출발 " + fmt(trainMin) + "까지 최소 " + dur(spare[0]) + " 여유 (걷는 시간 포함 아님)</small></li>"
+          : "<li>용문역 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
+            "<small>열차 출발 " + fmt(trainMin) + "까지 최소 " + dur(spare[0]) + " 여유</small></li>") +
         "</ol></div>";
     });
     return html;
   }
+
+  // 타는 정류장 이름 (장날에는 용문역 → 정육점)
+  function stopName(r) { return r.stop || (state.market ? MARKET_STOP : "용문역"); }
+  function routeName(r) { return !r.stop && state.market ? r.name.replace("용문역", MARKET_STOP) : r.name; }
 
   // 정류장 출발 후 목적지 도착까지(분)
   function destOff(r, no) {
@@ -241,7 +254,8 @@
       }).filter(function (o) { return o.st[0] >= ready; });
 
       html += '<div class="card result' + (list.length ? " best" : " none") + '">' +
-        "<h3>" + esc(r.name) + (r.note ? ' <small class="note">' + esc(r.note) + "</small>" : "") + "</h3>";
+        "<h3>" + esc(routeName(r)) + (r.note ? ' <small class="note">' + esc(r.note) + "</small>" : "") +
+        (state.market && !r.stop ? ' <small class="note">🛒 장날 · 용문역 대신 정육점</small>' : "") + "</h3>";
       if (!list.length) {
         html += "<p>이 시각 이후에는 남은 버스가 없어요.</p></div>";
         return;
@@ -251,7 +265,7 @@
         html += "<li" + (i === 0 ? ' class="first"' : "") + ">" +
           '<div class="bus-line"><span class="bus-no">' + esc(o.no) + "</span>번 버스 " +
           '<span class="wait">(열차 도착 후 약 ' + durRange(o.st[0] - trainMin, o.st[1] - trainMin) + " 대기)</span></div>" +
-          "<div><b>" + esc(r.stop || "용문역") + " " + range(o.st[0], o.st[1]) + "</b> 도착 예상" +
+          "<div><b>" + esc(stopName(r)) + " " + range(o.st[0], o.st[1]) + "</b> 도착 예상" +
           "<small>" + esc(r.origin) + " " + fmt(o.dep) + " 출발" +
           (destOff(r, o.no)
             ? " · " + (r.dest === "조현리마을회관" ? "마을회관" : r.dest) + " 도착 약 " +
@@ -337,12 +351,27 @@
     document.getElementById("all-tables").innerHTML = h;
   }
 
+  // ---------- 장날 버튼 ----------
+  var marketBtn = document.getElementById("market");
+  function setMarket(on) {
+    state.market = on;
+    marketBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    marketBtn.textContent = on ? "장날" : "아님";
+    document.getElementById("market-hint").hidden = !on;
+    compute("go");
+    compute("back");
+    window.dispatchEvent(new CustomEvent("marketchange", { detail: on }));
+  }
+  marketBtn.addEventListener("click", function () { setMarket(!state.market); });
+  window.BUS_APP = { isMarket: function () { return state.market; } };
+
   // ---------- 시작 ----------
   if (todayHoliday) {
     document.getElementById("day-hint").innerHTML =
       "오늘은 공휴일(<b>" + esc(todayHoliday) + "</b>)이라 일·공휴일 열차 시간으로 보여 드려요. 버스 시간은 요일과 관계없이 같아요.";
   }
   setDay(state.day);
+  setMarket(state.market);
   renderAll();
   var start = (location.hash || "").slice(1);
   setTab(["go", "back", "all"].indexOf(start) >= 0 ? start : "go");

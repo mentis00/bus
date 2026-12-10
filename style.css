@@ -181,3 +181,18 @@ input[type="time"]:focus { outline: none; border-color: var(--accent); }
 .live-list li .bus-no { flex: none; margin-top: 2px; }
 .live-list small { display: block; color: var(--muted); font-size: .85rem; }
 .live-time { margin: 8px 0 0; font-size: .78rem; color: var(--muted); text-align: right; }
+
+/* 장날 */
+.market-row { margin-top: 10px; }
+.toggle {
+  border: 2px solid var(--line); background: #fff; color: var(--muted);
+  border-radius: 999px; padding: 4px 14px;
+  font: inherit; font-size: .9rem; font-weight: 700; cursor: pointer;
+}
+.toggle[aria-pressed="true"] { background: #c2410c; border-color: #c2410c; color: #fff; }
+.hint.small { margin: 0; font-size: .8rem; }
+.market-hint {
+  margin: 10px 0 0; padding: 10px 12px; border-radius: 12px;
+  background: #fff1e8; color: #9a3412; font-size: .9rem; line-height: 1.5;
+  border: 1px solid #fdba74;
+}
