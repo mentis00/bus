@@ -184,6 +184,8 @@ input[type="time"]:focus { outline: none; border-color: var(--accent); }
 
 /* 장날 */
 .market-row { margin-top: 10px; }
+.today-row { margin-bottom: 10px; }
+.toggle.today[aria-pressed="true"] { background: var(--accent, #2563eb); border-color: var(--accent, #2563eb); }
 .toggle {
   border: 2px solid var(--line); background: #fff; color: var(--muted);
   border-radius: 999px; padding: 4px 14px;

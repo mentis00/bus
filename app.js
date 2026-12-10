@@ -67,6 +67,7 @@
     sel: { go: null, back: null }, // 고른 열차 번호
     market: isMarketDay(new Date()),
     day: autoDay(),
+    today: true, // 오늘 기준: 지금 시각 이후 버스만, 지난/다음 열차 표시
   };
 
   // ---------- 탭 ----------
@@ -76,7 +77,7 @@
     requestAnimationFrame(function () {
       document.querySelectorAll(".panel:not([hidden]) .chips").forEach(function (row) {
         var next = row.querySelector(".chip.next");
-        var left = next ? next.offsetLeft - row.offsetLeft - 8 : row.scrollWidth;
+        var left = !state.today ? 0 : next ? next.offsetLeft - row.offsetLeft - 8 : row.scrollWidth;
         row.scrollTo({ left: left, behavior: "instant" });
       });
     });
@@ -108,8 +109,30 @@
     renderAll();
   }
   dayBtns.forEach(function (b) {
-    b.addEventListener("click", function () { setDay(b.dataset.day); });
+    b.addEventListener("click", function () {
+      if (state.today && b.dataset.day !== state.day) setToday(false, true); // 다른 요일을 고르면 '오늘' 해제
+      setDay(b.dataset.day);
+    });
   });
+
+  // ---------- 오늘 기준 켜기/끄기 ----------
+  var todayBtn = document.getElementById("today");
+  function setToday(on, keepDay) {
+    state.today = on;
+    todayBtn.setAttribute("aria-pressed", on ? "true" : "false");
+    todayBtn.textContent = on ? "✔ 오늘" : "오늘 아님";
+    document.getElementById("today-hint").textContent = on
+      ? "지금 시각 이후 버스만 안내해요"
+      : "시간표 전체로 보여 드려요 (요일을 골라 주세요)";
+    if (on) {
+      setMarket(isMarketDay(new Date()));
+      setDay(autoDay());
+    } else if (!keepDay) {
+      renderTrainPicks();
+    }
+    ["go", "back"].forEach(function (m) { compute(m); });
+  }
+  todayBtn.addEventListener("click", function () { setToday(!state.today); });
 
   // ---------- 열차 선택 ----------
   // 새벽 3시 전 시각(자정 넘은 막차)은 그날 밤 24시 이후로 셈
@@ -163,7 +186,7 @@
         html += '<div class="dir kind-' + g.kind + '"><span class="dir-name">' + esc(g.name) + '</span><div class="chips">';
         items.forEach(function (t) {
           var big = mode === "back" ? t.fromT : t.t;
-          var past = sortKey(big) < now ? " past" : "";
+          var past = state.today && sortKey(big) < now ? " past" : "";
           var sel = state.sel[mode] === t.no ? " on" : "";
           var small = mode === "back"
             ? "용문 " + t.t + " 도착"
@@ -184,7 +207,7 @@
       });
       // 줄마다 지금 이후 첫 열차에 '다음' 표시
       box.querySelectorAll(".chips").forEach(function (row) {
-        var next = row.querySelector(".chip:not(.past)");
+        var next = state.today && row.querySelector(".chip:not(.past)");
         if (next) next.classList.add("next");
       });
     });
@@ -192,11 +215,9 @@
   }
 
   // ---------- 1. 열차 타러 갈 때: 조현리 → 용문역 ----------
-  // 오늘 날짜로 보고 있고 열차가 아직 안 지났으면 지금 시각(분), 아니면 null (다른 날 계획 → 시간표대로)
-  function nowFor(trainMin, slack) {
-    if (state.day !== autoDay()) return null;
-    var now = nowMin();
-    return trainMin >= now - (slack || 0) ? now : null;
+  // '오늘' 켜져 있으면 지금 시각(분), 꺼져 있으면 null (시간표대로 전부)
+  function nowFor() {
+    return state.today ? nowMin() : null;
   }
   function nowNote(now, cut) {
     return now !== null && cut
@@ -226,7 +247,11 @@
   }
 
   function renderGo(trainMin) {
-    var now = nowFor(trainMin, 0);
+    var now = nowFor();
+    if (now !== null && trainMin < now) {
+      return '<div class="card result none"><h3>🚉 이미 떠난 열차예요</h3>' +
+        "<p>지금(" + fmt(now) + ")보다 앞선 열차라 탈 수 없어요. 다른 날 계획이라면 위의 <b>오늘</b>을 눌러 해제해 주세요.</p></div>";
+    }
     var opts = goOptions(trainMin, now);
     if (!opts.length && goOptions.cut) {
       return '<div class="card result none"><h3>😢 지금 나가도 이 열차에 맞출 버스가 없어요</h3>' +
@@ -270,8 +295,7 @@
 
   // ---------- 2. 열차에서 내린 뒤: 용문역 → 조현리 / 촌장골 ----------
   function renderBack(trainMin) {
-    // 방금 내린 열차(30분 이내)도 지금 시각 기준으로 계산
-    var now = nowFor(trainMin, 30);
+    var now = nowFor();
     var cutAll = 0;
     var html = "";
     B.fromStation.forEach(function (r) {
