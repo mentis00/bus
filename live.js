@@ -82,6 +82,7 @@
       }
       (r.bus || []).forEach(function (b) {
         if (!loop && t.leg === "down" && b.stops != null && r.turn != null && r.sta - b.stops <= r.turn) return; // 아직 올라가는 중(회차)
+        if (t.plus && b.min != null) b = Object.assign({}, b, { min: b.min + t.plus, stops: null });
         out.push({ route: r.route, b: b, t: t });
       });
     });
