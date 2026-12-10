@@ -276,7 +276,7 @@
         "<li><b>" + fmt(o.hall[0] - 5) + "</b>까지 조현리마을회관 정류장에 나가세요" +
         "<small>버스 도착 예상 " + range(o.hall[0], o.hall[1]) + " (" + esc(o.origin) + " " + fmt(o.dep) + " 출발)</small></li>" +
         (o.walk
-          ? "<li>" + (state.market ? "🛒 장날: " : "") + "<b>정육점((구)용문터미널.용문역입구)</b> 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
+          ? "<li>" + (state.market ? "🛒 장날: " : "") + "정육점 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
             "<small>용문역까지 걸어서 약 " + walk + "분 → 용문역 " + range(o.st[0] + walk, o.st[1] + walk) +
             " · 열차 출발 " + fmt(trainMin) + "까지 최소 " + dur(spare[0]) + " 여유</small></li>"
           : "<li>용문역 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
