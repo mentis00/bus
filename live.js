@@ -102,7 +102,9 @@
     return ' class="tap" tabindex="0" role="button" data-route="' + esc(route) + '" data-rid="' + esc(routeId) +
       '" data-plate="' + esc(plate || "") + '" data-pos="' + (pos == null ? "" : pos) + '"';
   }
-  var MY_STOPS = { "45872": 1, "45871": 1, "45213": 1, "45214": 1, "45928": 1, "45242": 1 };
+  // 별표 정류장 (값이 노선 목록이면 그 노선에서만 별표)
+  var MY_STOPS = { "45872": 1, "45871": 1, "45213": 1, "45214": 1, "45928": 1, "45242": ["7-4"] };
+  function isMine(no, route) { var v = MY_STOPS[no]; return Array.isArray(v) ? v.indexOf(route) >= 0 : !!v; }
   var sheet = document.createElement("div");
   sheet.className = "route-sheet";
   sheet.hidden = true;
@@ -170,9 +172,10 @@
     var html = '<ol class="route-line">';
     d.stations.forEach(function (s) {
       var here = bySeq[s.seq] || [];
+      var star = isMine(s.no, ms.route);
       var mine = here.some(function (b) { return ms.plate && b.plate === ms.plate; });
-      html += '<li class="' + (MY_STOPS[s.no] ? "my " : "") + (here.length ? "has-bus " : "") + (mine ? "mine" : "") + '">' +
-        '<span class="dot"></span><div><span class="st-name">' + (MY_STOPS[s.no] ? "★ " : "") + esc(s.name) + "</span>" +
+      html += '<li class="' + (star ? "my " : "") + (here.length ? "has-bus " : "") + (mine ? "mine" : "") + '">' +
+        '<span class="dot"></span><div><span class="st-name">' + (star ? "★ " : "") + esc(s.name) + "</span>" +
         (s.no ? ' <small class="st-no">' + esc(s.no) + "</small>" : "") +
         (s.turn ? ' <span class="turn-tag">↩ 반환점</span>' : "") +
         here.map(function (b) {
