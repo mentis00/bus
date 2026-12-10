@@ -1,0 +1,140 @@
+// 용문 ↔ 조현리 버스 도우미 — 실시간 버스 중계 (Cloudflare Worker)
+//
+// 하는 일: 경기도 버스정보(GBIS) 공공데이터 API를 대신 불러서, 필요한 정류장의
+//          도착 정보만 골라 사이트에 돌려준다. 인증키는 Worker 비밀 값(GBIS_KEY)에만 둔다.
+//
+// 설정 (Cloudflare → Worker → Settings → Variables and Secrets)
+//   GBIS_KEY        (Secret) 공공데이터포털 '일반 인증키(Decoding)'
+//   ALLOWED_ORIGIN  (Text, 선택) 예: https://mentis00.github.io   — 비우면 모든 사이트 허용
+//
+// 주소
+//   GET /arrivals?stops=45872,45928,45214   정류장 번호(5자리)별 도착 정보
+//   GET /raw?stop=45872                     공공데이터 원본 응답 (문제 확인용, 키는 안 보임)
+
+const API = "https://apis.data.go.kr/6410000";
+// 이 사이트에서 보여줄 노선만 남김
+const ROUTES = ["7", "7-4", "7-5", "7-8", "77-1", "77-5", "77-8", "77-10"];
+
+export default {
+  async fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    const cors = corsHeaders(request, env);
+    if (request.method === "OPTIONS") return new Response(null, { headers: cors });
+    if (!env.GBIS_KEY) return json({ error: "GBIS_KEY 비밀 값이 설정되지 않았어요." }, 500, cors);
+
+    try {
+      if (url.pathname === "/arrivals") {
+        const stops = (url.searchParams.get("stops") || "")
+          .split(",").map((s) => s.trim()).filter((s) => /^\d{5}$/.test(s)).slice(0, 5);
+        if (!stops.length) return json({ error: "stops=45872 처럼 정류장 번호를 넣어 주세요." }, 400, cors);
+        const out = {};
+        await Promise.all(stops.map(async (no) => { out[no] = await arrivalsFor(no, env, ctx); }));
+        return json({ time: new Date().toISOString(), stops: out }, 200, cors, 20);
+      }
+      if (url.pathname === "/raw") {
+        const no = url.searchParams.get("stop") || "";
+        const st = await stationByNo(no, env, ctx);
+        const raw = st ? await gbis("busarrivalservice/v2/getBusArrivalListv2", { stationId: st.stationId }, env, ctx, 15) : null;
+        return json({ station: st, arrivals: raw }, 200, cors);
+      }
+      return json({ ok: true, usage: "/arrivals?stops=45872,45928,45214" }, 200, cors);
+    } catch (e) {
+      return json({ error: String(e && e.message || e) }, 502, cors);
+    }
+  },
+};
+
+// ---------- GBIS 호출 (Cloudflare 캐시 사용) ----------
+async function gbis(path, params, env, ctx, ttl) {
+  const qs = new URLSearchParams({ ...params, format: "json" });
+  const cacheKey = new Request("https://cache.local/" + path + "?" + qs.toString());
+  const cache = caches.default;
+  const hit = await cache.match(cacheKey);
+  if (hit) return hit.json();
+
+  qs.set("serviceKey", env.GBIS_KEY);
+  const res = await fetch(API + "/" + path + "?" + qs.toString(), { headers: { Accept: "application/json" } });
+  const text = await res.text();
+  let body;
+  try { body = JSON.parse(text); } catch { throw new Error("공공데이터 응답이 JSON이 아니에요: " + text.slice(0, 200)); }
+  const head = (body.response && body.response.msgHeader) || {};
+  // 0: 정상, 4: 결과 없음(운행 버스 없음)
+  if (head.resultCode !== undefined && ![0, 4, "0", "4"].includes(head.resultCode)) {
+    throw new Error("공공데이터 오류 " + head.resultCode + ": " + (head.resultMessage || ""));
+  }
+  ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(body), {
+    headers: { "Content-Type": "application/json", "Cache-Control": "max-age=" + ttl },
+  })));
+  return body;
+}
+
+function list(body, key) {
+  const v = body && body.response && body.response.msgBody && body.response.msgBody[key];
+  return v ? (Array.isArray(v) ? v : [v]) : [];
+}
+
+// 정류장 번호(5자리) → stationId (하루 캐시)
+async function stationByNo(no, env, ctx) {
+  const body = await gbis("busstationservice/v2/getBusStationListv2", { keyword: no }, env, ctx, 86400);
+  const st = list(body, "busStationList").find((s) => String(s.mobileNo).trim() === no);
+  return st ? { stationId: String(st.stationId), name: st.stationName, no } : null;
+}
+
+// 노선 ID → 노선 번호 (도착 응답에 노선 번호가 없을 때만, 하루 캐시)
+async function routeName(routeId, env, ctx) {
+  const body = await gbis("busrouteservice/v2/getBusRouteInfoItemv2", { routeId }, env, ctx, 86400);
+  const r = list(body, "busRouteInfoItem")[0];
+  return r ? String(r.routeName) : "";
+}
+
+async function arrivalsFor(no, env, ctx) {
+  const st = await stationByNo(no, env, ctx);
+  if (!st) return { error: "정류장 " + no + "을(를) 찾지 못했어요." };
+  const body = await gbis("busarrivalservice/v2/getBusArrivalListv2", { stationId: st.stationId }, env, ctx, 15);
+  const buses = [];
+  for (const a of list(body, "busArrivalList")) {
+    const name = a.routeName != null ? String(a.routeName) : await routeName(a.routeId, env, ctx);
+    if (!ROUTES.includes(name)) continue;
+    buses.push({
+      route: name,
+      dest: a.routeDestName || "",
+      bus: [1, 2].map((i) => ({
+        min: num(a["predictTime" + i]),
+        stops: num(a["locationNo" + i]),
+        plate: a["plateNo" + i] || "",
+        seats: num(a["remainSeatCnt" + i]),
+        crowded: num(a["crowded" + i]),
+      })).filter((b) => b.min !== null || b.stops !== null),
+    });
+  }
+  buses.sort((x, y) => ((x.bus[0] && x.bus[0].min) ?? 999) - ((y.bus[0] && y.bus[0].min) ?? 999));
+  return { name: st.name, stationId: st.stationId, buses };
+}
+
+function num(v) {
+  if (v === undefined || v === null || v === "") return null;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+// ---------- 응답 ----------
+function corsHeaders(request, env) {
+  const origin = request.headers.get("Origin") || "";
+  const allowed = (env.ALLOWED_ORIGIN || "").trim();
+  return {
+    "Access-Control-Allow-Origin": !allowed ? "*" : origin === allowed ? origin : allowed,
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "Vary": "Origin",
+  };
+}
+
+function json(data, status, headers, maxAge) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      ...headers,
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": maxAge ? "public, max-age=" + maxAge : "no-store",
+    },
+  });
+}

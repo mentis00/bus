@@ -163,3 +163,21 @@ input[type="time"]:focus { outline: none; border-color: var(--accent); }
 }
 .chip.next { border-width: 2px; border-color: var(--kind, var(--ink)); }
 .chips { padding-top: 12px; }
+
+/* 실시간 버스 */
+.live { border: 2px solid #2f6fd6; }
+.live-head { display: flex; align-items: center; justify-content: space-between; }
+.live-head h2 { margin: 0; }
+.live-refresh {
+  border: 0; background: #e8effb; color: #2f6fd6;
+  width: 36px; height: 36px; border-radius: 50%;
+  font-size: 1.2rem; font-weight: 700; cursor: pointer;
+}
+.live-stop { margin-top: 10px; }
+.live-stop-name { font-weight: 700; font-size: .92rem; color: var(--muted); }
+.live-list { list-style: none; margin: 4px 0 0; padding: 0; }
+.live-list li { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-top: 1px dashed var(--line); }
+.live-list li:first-child { border-top: 0; }
+.live-list li .bus-no { flex: none; margin-top: 2px; }
+.live-list small { display: block; color: var(--muted); font-size: .85rem; }
+.live-time { margin: 8px 0 0; font-size: .78rem; color: var(--muted); text-align: right; }
