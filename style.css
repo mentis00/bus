@@ -213,3 +213,26 @@ input[type="time"]:focus { outline: none; border-color: var(--accent); }
 .now-clock .tag { font-size: .8rem; background: #fff; border-radius: 999px; padding: 1px 8px; margin-left: 2px; }
 .live-list small.eta { color: #2f6fd6; font-weight: 600; }
 .live-stop.running { margin-top: 14px; padding-top: 10px; border-top: 2px solid #dbe6fb; }
+
+/* 실시간: 버스를 누르면 노선도 */
+.live-list li.tap { cursor: pointer; border-radius: 8px; }
+.live-list li.tap:hover { background: #f1f5ff; }
+.live-list li.tap::after { content: "노선 ›"; margin-left: auto; flex: none; align-self: center; font-size: .78rem; color: #2f6fd6; }
+.route-sheet { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; justify-content: center; }
+.route-sheet[hidden] { display: none; }
+.route-box { background: #fff; width: 100%; max-width: 640px; max-height: 85vh; border-radius: 18px 18px 0 0; display: flex; flex-direction: column; }
+.route-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 8px; border-bottom: 1px solid var(--line); }
+.route-head h2 { margin: 0; font-size: 1.1rem; }
+.route-close { border: 0; background: var(--accent-soft); border-radius: 999px; width: 34px; height: 34px; font-size: 1rem; cursor: pointer; }
+.route-body { overflow-y: auto; padding: 8px 16px 16px; position: relative; }
+.route-line { list-style: none; margin: 0; padding: 0; }
+.route-line li { display: flex; gap: 12px; position: relative; padding: 7px 0; }
+.route-line li::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; width: 3px; background: #c7d4ee; }
+.route-line .dot { flex: none; width: 15px; height: 15px; border-radius: 50%; background: #fff; border: 3px solid #8aa4d6; margin-top: 3px; z-index: 1; }
+.route-line li.my .st-name { font-weight: 800; color: #c2410c; }
+.route-line li.has-bus .dot { background: #2f6fd6; border-color: #2f6fd6; }
+.route-line li.mine { background: #fff7e6; border-radius: 10px; }
+.route-line li.mine .dot { background: #f59e0b; border-color: #f59e0b; box-shadow: 0 0 0 4px rgba(245,158,11,.3); }
+.route-line .st-no { color: var(--muted); }
+.route-line .turn-tag { font-size: .75rem; background: #eef2ff; color: #3730a3; border-radius: 999px; padding: 1px 8px; }
+.route-line .bus-here { font-size: .88rem; color: #2f6fd6; font-weight: 600; }

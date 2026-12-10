@@ -83,7 +83,7 @@
       (r.bus || []).forEach(function (b) {
         if (!loop && t.leg === "down" && b.stops != null && r.turn != null && r.sta - b.stops <= r.turn) return; // 아직 올라가는 중(회차)
         if (t.plus && b.min != null) b = Object.assign({}, b, { min: b.min + t.plus, stops: null });
-        out.push({ route: r.route, b: b, t: t });
+        out.push({ route: r.route, b: b, t: t, r: r });
       });
     });
     return out;
@@ -94,6 +94,105 @@
   }
   function etaText(label, b) {
     return label + " 도착 <b>약 " + b.min + "분</b> (" + clock(b.min) + ")";
+  }
+
+  // ---------- 버스를 누르면 노선도 + 지금 위치 ----------
+  function mapAttrs(route, routeId, plate, pos) {
+    if (!routeId) return "";
+    return ' class="tap" tabindex="0" role="button" data-route="' + esc(route) + '" data-rid="' + esc(routeId) +
+      '" data-plate="' + esc(plate || "") + '" data-pos="' + (pos == null ? "" : pos) + '"';
+  }
+  var MY_STOPS = { "45872": 1, "45871": 1, "45213": 1, "45214": 1, "45928": 1, "45224": 1, "45242": 1 };
+  var sheet = document.createElement("div");
+  sheet.className = "route-sheet";
+  sheet.hidden = true;
+  sheet.innerHTML = '<div class="route-box" role="dialog" aria-modal="true"><div class="route-head"><h2></h2>' +
+    '<button type="button" class="route-close" aria-label="닫기">✕</button></div><div class="route-body"></div></div>';
+  document.body.appendChild(sheet);
+  var mapState = null, mapTimer = null;
+  function closeMap() { sheet.hidden = true; mapState = null; clearInterval(mapTimer); }
+  sheet.addEventListener("click", function (e) { if (e.target === sheet || e.target.closest(".route-close")) closeMap(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !sheet.hidden) closeMap(); });
+  function openMap(el) {
+    mapState = { route: el.dataset.route, rid: el.dataset.rid, plate: el.dataset.plate, pos: el.dataset.pos === "" ? null : +el.dataset.pos, first: true };
+    sheet.querySelector("h2").textContent = "🚌 " + mapState.route + "번 노선 · 지금 위치";
+    sheet.querySelector(".route-body").innerHTML = '<p class="hint">노선도를 불러오는 중…</p>';
+    sheet.hidden = false;
+    loadMap();
+    clearInterval(mapTimer);
+    mapTimer = setInterval(loadMap, (CFG.refreshSec || 30) * 1000);
+  }
+  ["go", "back"].forEach(function (tab) {
+    var box = document.getElementById("live-" + tab);
+    box.addEventListener("click", function (e) { var li = e.target.closest("li.tap"); if (li) openMap(li); });
+    box.addEventListener("keydown", function (e) {
+      var li = e.target.closest("li.tap");
+      if (li && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openMap(li); }
+    });
+  });
+  // 위치 API를 못 쓸 때: 도착 정보(정류장 순번 - 남은 정거장)로 위치 짐작
+  function guessBuses(route) {
+    var seen = {}, out = [];
+    Object.keys((lastData && lastData.stops) || {}).forEach(function (no) {
+      ((lastData.stops[no] || {}).buses || []).forEach(function (r) {
+        if (r.route !== route || r.sta == null) return;
+        r.bus.forEach(function (b) {
+          if (b.stops == null || (b.plate && seen[b.plate])) return;
+          if (b.plate) seen[b.plate] = 1;
+          out.push({ seq: r.sta - b.stops, plate: b.plate, crowded: b.crowded });
+        });
+      });
+    });
+    return out;
+  }
+  function loadMap() {
+    var ms = mapState;
+    if (!ms) return;
+    fetch(API + "/route?id=" + encodeURIComponent(ms.rid))
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (mapState === ms) renderMap(d); })
+      .catch(function () {
+        if (mapState === ms) sheet.querySelector(".route-body").innerHTML = '<p class="hint">노선도를 불러오지 못했어요.</p>';
+      });
+  }
+  function renderMap(d) {
+    var ms = mapState, body = sheet.querySelector(".route-body");
+    if (d.error || !d.stations || !d.stations.length) {
+      body.innerHTML = '<p class="hint">노선도를 불러오지 못했어요.' + (d.error ? " (" + esc(d.error) + ")" : "") + "</p>";
+      return;
+    }
+    var buses = d.buses && d.buses.length ? d.buses : guessBuses(ms.route);
+    if (!d.buses || !d.buses.length) {
+      if (ms.pos != null && !buses.some(function (b) { return b.plate === ms.plate; })) buses.push({ seq: ms.pos, plate: ms.plate });
+    }
+    var bySeq = {};
+    buses.forEach(function (b) { if (b.seq != null) (bySeq[b.seq] = bySeq[b.seq] || []).push(b); });
+    var html = '<ol class="route-line">';
+    d.stations.forEach(function (s) {
+      var here = bySeq[s.seq] || [];
+      var mine = here.some(function (b) { return ms.plate && b.plate === ms.plate; });
+      html += '<li class="' + (MY_STOPS[s.no] ? "my " : "") + (here.length ? "has-bus " : "") + (mine ? "mine" : "") + '">' +
+        '<span class="dot"></span><div><span class="st-name">' + (MY_STOPS[s.no] ? "★ " : "") + esc(s.name) + "</span>" +
+        (s.no ? ' <small class="st-no">' + esc(s.no) + "</small>" : "") +
+        (s.turn ? ' <span class="turn-tag">↩ 반환점</span>' : "") +
+        here.map(function (b) {
+          return '<div class="bus-here">🚌 ' + (b.plate ? esc(b.plate.slice(-4)) + "호" : "버스") +
+            (b.crowded ? " · " + esc(b.crowded) : "") + (ms.plate && b.plate === ms.plate ? " <b>← 누른 버스</b>" : "") + "</div>";
+        }).join("") + "</div></li>";
+    });
+    html += "</ol>";
+    var t = new Date();
+    html += '<p class="live-time">' + ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2) +
+      " 기준 · ★ 우리 동네 정류장" + (d.buses && d.buses.length ? "" : " · 위치는 도착 정보로 짐작한 값") + "</p>";
+    var keep = body.scrollTop;
+    body.innerHTML = html;
+    if (ms.first) {
+      ms.first = false;
+      var target = body.querySelector("li.mine") || body.querySelector("li.has-bus");
+      if (target) body.scrollTop = target.offsetTop - body.clientHeight / 3;
+    } else {
+      body.scrollTop = keep;
+    }
   }
 
   function busText(b) {
@@ -142,7 +241,9 @@
         }
         html += '<ul class="live-list">';
         st.buses.forEach(function (r) {
-          html += '<li><span class="bus-no">' + esc(r.route) + "</span><div>" +
+          var b0 = r.bus[0] || {};
+          html += "<li" + mapAttrs(r.route, r.routeId, b0.plate, r.sta != null && b0.stops != null ? r.sta - b0.stops : null) +
+            '><span class="bus-no">' + esc(r.route) + "</span><div>" +
             r.bus.map(function (b, i) {
               var d = b.plate && destByPlate[b.plate];
               var eta = d ? '<small class="eta">→ ' + etaText(esc(d.t.toLabel), d.b) + "</small>" : "";
@@ -168,7 +269,9 @@
         html += '<p class="hint">지금 가는 중인 버스가 없어요.</p></div>';
       } else {
         html += '<ul class="live-list">' + running.map(function (x) {
-          return '<li><span class="bus-no">' + esc(x.route) + "</span><div><div>" +
+          var stops0 = x.r.bus.filter(function (bb) { return bb.plate === x.b.plate; })[0];
+          var pos = x.r.sta != null && stops0 && stops0.stops != null ? x.r.sta - stops0.stops : null;
+          return "<li" + mapAttrs(x.route, x.r.routeId, x.b.plate, pos) + '><span class="bus-no">' + esc(x.route) + "</span><div><div>" +
             (x.b.min != null ? etaText(esc(x.t.toLabel), x.b) : esc(x.t.toLabel) + "으로 가는 중") + "</div>" +
             "<small>" + (x.b.at ? "지금 " + esc(x.b.at) : "") + (x.b.stops != null ? " · " + x.b.stops + "정거장 남음" : "") +
             (x.b.plate ? " · " + esc(x.b.plate.slice(-4)) + "호" : "") + "</small></div></li>";

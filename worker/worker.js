@@ -10,6 +10,7 @@
 // 주소
 //   GET /arrivals?stops=45872,45928,45214   정류장 번호(5자리)별 도착 정보
 //   GET /raw?stop=45872                     공공데이터 원본 응답 (문제 확인용, 키는 안 보임)
+//   GET /route?id=241234567                 노선 정류장 목록 + 지금 버스 위치 (버스 눌렀을 때 노선도)
 
 const API = "https://apis.data.go.kr/6410000";
 // 도착 정보 캐시(초). 공공데이터 하루 한도(기능별 1000회)를 아끼려고 여러 사람이 같은 결과를 나눠 씀
@@ -40,6 +41,11 @@ export default {
         const st = await stationByNo(no, env, ctx);
         const raw = st ? await gbis("busarrivalservice/v2/getBusArrivalListv2", { stationId: st.stationId }, env, ctx, ARRIVAL_TTL) : null;
         return json({ station: st, arrivals: raw }, 200, cors);
+      }
+      if (url.pathname === "/route") {
+        const id = url.searchParams.get("id") || "";
+        if (!/^\d{6,12}$/.test(id)) return json({ error: "id=노선ID 를 넣어 주세요." }, 400, cors);
+        return json(await routeMap(id, env, ctx), 200, cors, ARRIVAL_TTL);
       }
       return json({ ok: true, usage: "/arrivals?stops=45872,45928,45214" }, 200, cors);
     } catch (e) {
@@ -108,10 +114,33 @@ async function arrivalsFor(no, env, ctx) {
     })).filter((b) => b.min !== null || b.stops !== null);
     if (!bus.length) continue; // 다가오는 버스가 없는 노선은 뺌
     // sta: 이 정류장의 노선 내 순번, turn: 반환점 순번 → 사이트에서 올라가는/내려가는 길 구분에 씀
-    buses.push({ route: name, dest: a.routeDestName || "", sta: num(a.staOrder), turn: num(a.turnSeq), bus });
+    buses.push({ route: name, routeId: String(a.routeId || ""), dest: a.routeDestName || "", sta: num(a.staOrder), turn: num(a.turnSeq), bus });
   }
   buses.sort((x, y) => ((x.bus[0] && x.bus[0].min) ?? 999) - ((y.bus[0] && y.bus[0].min) ?? 999));
   return { name: st.name, stationId: st.stationId, buses };
+}
+
+// 노선도: 정류장 목록(하루 캐시) + 버스 위치(30초 캐시)
+async function routeMap(routeId, env, ctx) {
+  const sBody = await gbis("busrouteservice/v2/getBusRouteStationListv2", { routeId }, env, ctx, 86400);
+  const stations = list(sBody, "busRouteStationList").map((s) => ({
+    seq: num(s.stationSeq),
+    name: s.stationName || "",
+    no: s.mobileNo != null ? String(s.mobileNo).trim() : "",
+    turn: s.turnYn === "Y" || s.turnYn === true,
+  })).sort((a, b) => a.seq - b.seq);
+  let buses = [], locError = "";
+  try {
+    const lBody = await gbis("buslocationservice/v2/getBusLocationListv2", { routeId }, env, ctx, ARRIVAL_TTL);
+    buses = list(lBody, "busLocationList").map((b) => ({
+      seq: num(b.stationSeq),
+      plate: b.plateNo || "",
+      crowded: CROWDED[num(b.crowded)] || "",
+    }));
+  } catch (e) {
+    locError = String(e && e.message || e); // 위치 API를 못 쓰면 사이트가 도착 정보로 위치를 짐작
+  }
+  return { routeId, stations, buses, locError };
 }
 
 function num(v) {
