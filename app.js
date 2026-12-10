@@ -192,7 +192,8 @@
 
   // ---------- 1. 열차 타러 갈 때: 조현리 → 용문역 ----------
   function goOptions(trainMin) {
-    var latest = trainMin - BUFFER; // 이 시각까지 역에 도착해야 함
+    // 이 시각까지 버스에서 내려야 함 (장날엔 정육점에서 용문역까지 걷는 시간 빼기)
+    var latest = trainMin - BUFFER - (state.market ? B.walkButcher : 0);
     var opts = [];
     B.fromHall.forEach(function (g) {
       g.times.forEach(function (tm) {
@@ -216,7 +217,8 @@
     }
     var html = "";
     opts.slice(0, 3).forEach(function (o, i) {
-      var spare = [trainMin - o.st[1], trainMin - o.st[0]];
+      var walk = state.market ? B.walkButcher : 0;
+      var spare = [trainMin - o.st[1] - walk, trainMin - o.st[0] - walk]; // 용문역에 걸어 도착한 뒤 열차까지
       html += '<div class="card result' + (i === 0 ? " best" : "") + '">' +
         (i === 0 ? '<span class="badge">추천</span>' : '<span class="badge alt">더 일찍</span>') +
         '<h3><span class="bus-no">' + esc(o.no) + "</span>번 버스 " +
@@ -226,7 +228,8 @@
         "<small>버스 도착 예상 " + range(o.hall[0], o.hall[1]) + " (" + esc(o.origin) + " " + fmt(o.dep) + " 출발)</small></li>" +
         (state.market
           ? "<li>🛒 장날: <b>정육점((구)용문터미널.용문역입구)</b> 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
-            "<small>용문역까지 걸어가세요 · 열차 출발 " + fmt(trainMin) + "까지 최소 " + dur(spare[0]) + " 여유 (걷는 시간 포함 아님)</small></li>"
+            "<small>용문역까지 걸어서 약 " + walk + "분 → 용문역 " + range(o.st[0] + walk, o.st[1] + walk) +
+            " · 열차 출발 " + fmt(trainMin) + "까지 최소 " + dur(spare[0]) + " 여유</small></li>"
           : "<li>용문역 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
             "<small>열차 출발 " + fmt(trainMin) + "까지 최소 " + dur(spare[0]) + " 여유</small></li>") +
         "</ol></div>";
@@ -245,9 +248,11 @@
 
   // ---------- 2. 열차에서 내린 뒤: 용문역 → 조현리 / 촌장골 ----------
   function renderBack(trainMin) {
-    var ready = trainMin + BUFFER;
     var html = "";
     B.fromStation.forEach(function (r) {
+      // 정육점에서 탈 때는 용문역에서 걸어가는 시간 더하기 (평소 정육점 노선, 장날 전체)
+      var walk = stopName(r) === MARKET_STOP ? B.walkButcher : 0;
+      var ready = trainMin + BUFFER + walk;
       var list = r.times.map(function (tm) {
         var dep = toMin(tm[0]);
         return { no: tm[1], dep: dep, st: [dep + r.stationOffset[0], dep + r.stationOffset[1]] };
@@ -264,9 +269,9 @@
       list.slice(0, 3).forEach(function (o, i) {
         html += "<li" + (i === 0 ? ' class="first"' : "") + ">" +
           '<div class="bus-line"><span class="bus-no">' + esc(o.no) + "</span>번 버스 " +
-          '<span class="wait">(열차 도착 후 약 ' + durRange(o.st[0] - trainMin, o.st[1] - trainMin) + " 대기)</span></div>" +
+          '<span class="wait">(열차 도착 후 약 ' + durRange(o.st[0] - trainMin - walk, o.st[1] - trainMin - walk) + " 대기)</span></div>" +
           "<div><b>" + esc(stopName(r)) + " " + range(o.st[0], o.st[1]) + "</b> 도착 예상" +
-          "<small>" + esc(r.origin) + " " + fmt(o.dep) + " 출발" +
+          "<small>" + (walk ? "용문역에서 걸어서 약 " + walk + "분 · " : "") + esc(r.origin) + " " + fmt(o.dep) + " 출발" +
           (destOff(r, o.no)
             ? " · " + (r.dest === "조현리마을회관" ? "마을회관" : r.dest) + " 도착 약 " +
               range(o.st[0] + destOff(r, o.no)[0], o.st[1] + destOff(r, o.no)[1])
