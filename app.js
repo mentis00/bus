@@ -226,11 +226,13 @@
   }
 
   function goOptions(trainMin, now) {
-    // 이 시각까지 버스에서 내려야 함 (장날엔 정육점에서 용문역까지 걷는 시간 빼기)
-    var latest = trainMin - BUFFER - (state.market ? B.walkButcher : 0);
     goOptions.cut = 0;
     var opts = [];
     B.fromHall.forEach(function (g) {
+      // 정육점에서 내리는 노선(7-5·77-5·77-1·77-10, 장날엔 전부)은 용문역까지 걷는 시간 빼기
+      var stop = g.stop || (state.market ? MARKET_STOP : "용문역");
+      var walk = stop === MARKET_STOP ? B.walkButcher : 0;
+      var latest = trainMin - BUFFER - walk;
       g.times.forEach(function (tm) {
         var dep = toMin(tm[0]);
         var hall = [dep + g.hallOffset[0], dep + g.hallOffset[1]];
@@ -238,11 +240,11 @@
         if (st[1] <= latest) {
           // 이미 마을회관을 지나간 버스는 제외
           if (now !== null && hall[1] < now) { goOptions.cut++; return; }
-          opts.push({ no: tm[1], origin: g.origin, dep: dep, hall: hall, st: st });
+          opts.push({ no: tm[1], origin: g.origin, dep: dep, hall: hall, st: st, stop: stop, walk: walk });
         }
       });
     });
-    opts.sort(function (a, b) { return b.st[1] - a.st[1]; });
+    opts.sort(function (a, b) { return (b.st[1] + b.walk) - (a.st[1] + a.walk); });
     return opts;
   }
 
@@ -264,7 +266,7 @@
     }
     var html = nowNote(now, goOptions.cut);
     opts.slice(0, 3).forEach(function (o, i) {
-      var walk = state.market ? B.walkButcher : 0;
+      var walk = o.walk;
       var spare = [trainMin - o.st[1] - walk, trainMin - o.st[0] - walk]; // 용문역에 걸어 도착한 뒤 열차까지
       html += '<div class="card result' + (i === 0 ? " best" : "") + '">' +
         (i === 0 ? '<span class="badge">추천</span>' : '<span class="badge alt">더 일찍</span>') +
@@ -273,8 +275,8 @@
         '<ol class="steps">' +
         "<li><b>" + fmt(o.hall[0] - 5) + "</b>까지 조현리마을회관 정류장에 나가세요" +
         "<small>버스 도착 예상 " + range(o.hall[0], o.hall[1]) + " (" + esc(o.origin) + " " + fmt(o.dep) + " 출발)</small></li>" +
-        (state.market
-          ? "<li>🛒 장날: <b>정육점((구)용문터미널.용문역입구)</b> 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
+        (o.walk
+          ? "<li>" + (state.market ? "🛒 장날: " : "") + "<b>정육점((구)용문터미널.용문역입구)</b> 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
             "<small>용문역까지 걸어서 약 " + walk + "분 → 용문역 " + range(o.st[0] + walk, o.st[1] + walk) +
             " · 열차 출발 " + fmt(trainMin) + "까지 최소 " + dur(spare[0]) + " 여유</small></li>"
           : "<li>용문역 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
@@ -383,10 +385,11 @@
           return k + "번 " + r.destOffsetByNo[k].join("~") + "분";
         }).join(", ") + ")" : ""), r.times);
     });
-    h += '<h2 class="sec">🏡 조현리마을회관에서 용문역으로</h2>';
+    h += '<h2 class="sec">🏡 조현리마을회관에서 용문역(정육점)으로</h2>';
     B.fromHall.forEach(function (g) {
-      h += table(g.name, g.origin + " 출발 시각 · 조현리마을회관 도착 약 " + g.hallOffset.join("~") +
-        "분 후 · 용문역까지 +" + B.hallToStation + "분", g.times);
+      h += table(g.name + (g.stop ? " → " + g.stop : ""), g.origin + " 출발 시각 · 조현리마을회관 도착 약 " + g.hallOffset.join("~") +
+        "분 후 · " + (g.stop ? g.stop + "까지 +" + B.hallToStation + "분, 용문역까지 걸어서 " + B.walkButcher + "분"
+          : "용문역까지 +" + B.hallToStation + "분"), g.times);
     });
 
     var names = { weekday: "평일", saturday: "토요일", holiday: "일·공휴일" };
