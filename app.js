@@ -433,6 +433,20 @@
       "오늘은 공휴일(<b>" + esc(todayHoliday) + "</b>)이라 일·공휴일 열차 시간으로 보여 드려요. 버스 시간은 요일과 관계없이 같아요.";
   }
   setDay(state.day);
+  // ---------- 오늘 날짜 · 요일 · 지금 시각 ----------
+  var WEEK = ["일", "월", "화", "수", "목", "금", "토"];
+  function tickClock() {
+    var d = new Date();
+    var hol = HOLI[todayKey()];
+    document.getElementById("now-clock").innerHTML =
+      "📅 " + (d.getMonth() + 1) + "월 " + d.getDate() + "일 (" + WEEK[d.getDay()] + ")" +
+      (hol ? ' <span class="tag">' + esc(hol) + "</span>" : "") +
+      (isMarketDay(d) ? ' <span class="tag">🛒 장날</span>' : "") +
+      ' · <b>' + fmt(d.getHours() * 60 + d.getMinutes()) + "</b>";
+  }
+  tickClock();
+  setInterval(tickClock, 10000);
+
   // ---------- 컴퓨터: 열차 목록을 마우스로 끌어서 가로 스크롤 ----------
   (function () {
     var drag = null, moved = false;

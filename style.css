@@ -201,3 +201,13 @@ input[type="time"]:focus { outline: none; border-color: var(--accent); }
   background: #fff1e8; color: #9a3412; font-size: .9rem; line-height: 1.5;
   border: 1px solid #fdba74;
 }
+
+/* 헤더: 오늘 날짜 · 지금 시각 */
+.now-clock {
+  display: inline-block; margin: 8px 0 0; padding: 4px 14px;
+  background: rgba(255,255,255,.55); border-radius: 999px;
+  font-size: .95rem; color: var(--ink);
+}
+.now-clock b { font-variant-numeric: tabular-nums; font-size: 1.05rem; }
+.now-clock, .now-clock .tag { white-space: nowrap; }
+.now-clock .tag { font-size: .8rem; background: #fff; border-radius: 999px; padding: 1px 8px; margin-left: 2px; }
