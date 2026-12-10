@@ -29,6 +29,31 @@
     box.querySelector(".live-refresh").addEventListener("click", function () { load(true); });
   });
 
+  function nowMin() { var d = new Date(); return d.getHours() * 60 + d.getMinutes(); }
+  function hm(s) { var p = s.split(":"); return +p[0] * 60 + +p[1]; }
+
+  // 정류장 방향(leg)에 맞는 버스만 남김
+  //   sta(이 정류장 순번)와 turn(반환점 순번)이 없으면(예전 Worker) 거르지 않음
+  function filterLeg(routes, leg) {
+    return routes.map(function (r) {
+      var bus = r.bus || [];
+      if (leg && r.sta != null && r.turn != null) {
+        var onDown = r.sta > r.turn;
+        if ((leg === "up") !== !onDown) return null; // 이 정류장을 반대 방향으로 지나는 기록
+        if (leg === "down") {
+          var noRet = (CFG.noReturn || []).some(function (n) { return n.route === r.route && nowMin() >= hm(n.after); });
+          bus = bus.map(function (b) {
+            var pos = b.stops != null ? r.sta - b.stops : null; // 버스가 지금 있는 순번
+            var goingUp = pos != null && pos <= r.turn;          // 아직 반환점 전 (올라가는 중)
+            if (goingUp && noRet) return null;                   // 반환점이 종점 → 안 내려옴
+            return goingUp ? Object.assign({}, b, { viaTurn: true }) : b;
+          }).filter(Boolean);
+        }
+      }
+      return bus.length ? Object.assign({}, r, { bus: bus }) : null;
+    }).filter(Boolean);
+  }
+
   function busText(b) {
     var parts = [];
     if (b.min !== null && b.min !== undefined) parts.push("<b>약 " + b.min + "분</b>");
@@ -36,7 +61,7 @@
     if (b.plate) parts.push(esc(b.plate.slice(-4)) + "호");
     if (b.crowded) parts.push(esc(b.crowded));
     var s = parts.join(" · ");
-    if (b.at) s += "<small>지금 " + esc(b.at) + "</small>";
+    if (b.at) s += "<small>지금 " + esc(b.at) + (b.viaTurn ? " · 위로 올라갔다가 돌아오는 중" : "") + "</small>";
     return s;
   }
 
@@ -59,7 +84,7 @@
           html += '<p class="hint">정류장 정보를 찾지 못했어요.</p></div>';
           return;
         }
-        st.buses = (st.buses || []).filter(function (r) { return r.bus && r.bus.length; });
+        st.buses = filterLeg(st.buses || [], s.leg);
         if (!st.buses.length) {
           html += '<p class="hint">지금 다가오는 버스가 없어요.</p></div>';
           return;

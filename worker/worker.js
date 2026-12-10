@@ -107,7 +107,8 @@ async function arrivalsFor(no, env, ctx) {
       crowded: CROWDED[num(a["crowded" + i])] || "", // 혼잡도
     })).filter((b) => b.min !== null || b.stops !== null);
     if (!bus.length) continue; // 다가오는 버스가 없는 노선은 뺌
-    buses.push({ route: name, dest: a.routeDestName || "", bus });
+    // sta: 이 정류장의 노선 내 순번, turn: 반환점 순번 → 사이트에서 올라가는/내려가는 길 구분에 씀
+    buses.push({ route: name, dest: a.routeDestName || "", sta: num(a.staOrder), turn: num(a.turnSeq), bus });
   }
   buses.sort((x, y) => ((x.bus[0] && x.bus[0].min) ?? 999) - ((y.bus[0] && y.bus[0].min) ?? 999));
   return { name: st.name, stationId: st.stationId, buses };
