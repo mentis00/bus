@@ -41,7 +41,7 @@
   function render() {
     ["go", "back"].forEach(function (tab) {
       var body = document.querySelector("#live-" + tab + " .live-body");
-      if (!lastData) return;
+      if (!lastData || lastData.tab !== tab) return;
       if (lastData.error) {
         body.innerHTML = '<p class="hint">실시간 정보를 불러오지 못했어요. 시간표 기준 예상을 참고해 주세요.</p>';
         return;
@@ -80,19 +80,21 @@
 
   function load(force) {
     var tab = currentTab();
-    if (!force && (document.hidden || (tab !== "go" && tab !== "back"))) return;
+    if (tab !== "go" && tab !== "back") return;
+    if (!force && document.hidden) return;
     if (loading) return;
     loading = true;
-    var nos = [];
-    ["go", "back"].forEach(function (k) {
-      (CFG.stops[k] || []).forEach(function (s) { if (nos.indexOf(s.no) < 0) nos.push(s.no); });
-    });
+    // 보고 있는 탭의 정류장만 요청 (공공데이터 하루 한도 아끼기)
+    var market = window.BUS_APP && window.BUS_APP.isMarket();
+    var nos = (CFG.stops[tab === "back" ? "back" : "go"] || []).map(function (s) { return s.no; })
+      .filter(function (no) { return !(market && (CFG.marketHide || []).indexOf(no) >= 0); });
     var ctl = new AbortController();
     var to = setTimeout(function () { ctl.abort(); }, 10000);
     fetch(API + "/arrivals?stops=" + nos.join(","), { signal: ctl.signal })
       .then(function (r) { return r.json(); })
       .then(function (d) { lastData = d; })
       .catch(function (e) { lastData = { error: String(e) }; })
+      .then(function () { lastData.tab = tab === "back" ? "back" : "go"; })
       .then(function () { clearTimeout(to); loading = false; render(); });
   }
 
@@ -101,10 +103,10 @@
     clearInterval(timer);
     timer = setInterval(load, (CFG.refreshSec || 30) * 1000);
   }
-  window.addEventListener("marketchange", render);
+  window.addEventListener("marketchange", function () { load(true); });
   document.addEventListener("visibilitychange", function () { if (!document.hidden) load(); });
   document.querySelectorAll(".tabs [role=tab]").forEach(function (b) {
-    b.addEventListener("click", function () { load(); });
+    b.addEventListener("click", function () { load(true); });
   });
   start();
 })();

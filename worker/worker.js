@@ -12,6 +12,8 @@
 //   GET /raw?stop=45872                     공공데이터 원본 응답 (문제 확인용, 키는 안 보임)
 
 const API = "https://apis.data.go.kr/6410000";
+// 도착 정보 캐시(초). 공공데이터 하루 한도(기능별 1000회)를 아끼려고 여러 사람이 같은 결과를 나눠 씀
+const ARRIVAL_TTL = 30;
 // 이 사이트에서 보여줄 노선만 남김
 const ROUTES = ["7", "7-4", "7-5", "7-8", "77-1", "77-5", "77-8", "77-10"];
 
@@ -29,12 +31,12 @@ export default {
         if (!stops.length) return json({ error: "stops=45872 처럼 정류장 번호를 넣어 주세요." }, 400, cors);
         const out = {};
         await Promise.all(stops.map(async (no) => { out[no] = await arrivalsFor(no, env, ctx); }));
-        return json({ time: new Date().toISOString(), stops: out }, 200, cors, 20);
+        return json({ time: new Date().toISOString(), stops: out }, 200, cors, ARRIVAL_TTL);
       }
       if (url.pathname === "/raw") {
         const no = url.searchParams.get("stop") || "";
         const st = await stationByNo(no, env, ctx);
-        const raw = st ? await gbis("busarrivalservice/v2/getBusArrivalListv2", { stationId: st.stationId }, env, ctx, 15) : null;
+        const raw = st ? await gbis("busarrivalservice/v2/getBusArrivalListv2", { stationId: st.stationId }, env, ctx, ARRIVAL_TTL) : null;
         return json({ station: st, arrivals: raw }, 200, cors);
       }
       return json({ ok: true, usage: "/arrivals?stops=45872,45928,45214" }, 200, cors);
@@ -90,7 +92,7 @@ async function routeName(routeId, env, ctx) {
 async function arrivalsFor(no, env, ctx) {
   const st = await stationByNo(no, env, ctx);
   if (!st) return { error: "정류장 " + no + "을(를) 찾지 못했어요." };
-  const body = await gbis("busarrivalservice/v2/getBusArrivalListv2", { stationId: st.stationId }, env, ctx, 15);
+  const body = await gbis("busarrivalservice/v2/getBusArrivalListv2", { stationId: st.stationId }, env, ctx, ARRIVAL_TTL);
   const buses = [];
   for (const a of list(body, "busArrivalList")) {
     const name = a.routeName != null ? String(a.routeName) : await routeName(a.routeId, env, ctx);
