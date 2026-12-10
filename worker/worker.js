@@ -14,6 +14,8 @@
 const API = "https://apis.data.go.kr/6410000";
 // 도착 정보 캐시(초). 공공데이터 하루 한도(기능별 1000회)를 아끼려고 여러 사람이 같은 결과를 나눠 씀
 const ARRIVAL_TTL = 30;
+// 혼잡도 코드 (경기도 버스도착정보 crowded1/2)
+const CROWDED = { 1: "여유", 2: "보통", 3: "혼잡", 4: "매우혼잡" };
 // 이 사이트에서 보여줄 노선만 남김
 const ROUTES = ["7", "7-4", "7-5", "7-8", "77-1", "77-5", "77-8", "77-10"];
 
@@ -97,17 +99,15 @@ async function arrivalsFor(no, env, ctx) {
   for (const a of list(body, "busArrivalList")) {
     const name = a.routeName != null ? String(a.routeName) : await routeName(a.routeId, env, ctx);
     if (!ROUTES.includes(name)) continue;
-    buses.push({
-      route: name,
-      dest: a.routeDestName || "",
-      bus: [1, 2].map((i) => ({
-        min: num(a["predictTime" + i]),
-        stops: num(a["locationNo" + i]),
-        plate: a["plateNo" + i] || "",
-        seats: num(a["remainSeatCnt" + i]),
-        crowded: num(a["crowded" + i]),
-      })).filter((b) => b.min !== null || b.stops !== null),
-    });
+    const bus = [1, 2].map((i) => ({
+      min: num(a["predictTime" + i]),
+      stops: num(a["locationNo" + i]),
+      at: a["stationNm" + i] || "",          // 지금 버스가 있는 정류장
+      plate: a["plateNo" + i] || "",
+      crowded: CROWDED[num(a["crowded" + i])] || "", // 혼잡도
+    })).filter((b) => b.min !== null || b.stops !== null);
+    if (!bus.length) continue; // 다가오는 버스가 없는 노선은 뺌
+    buses.push({ route: name, dest: a.routeDestName || "", bus });
   }
   buses.sort((x, y) => ((x.bus[0] && x.bus[0].min) ?? 999) - ((y.bus[0] && y.bus[0].min) ?? 999));
   return { name: st.name, stationId: st.stationId, buses };

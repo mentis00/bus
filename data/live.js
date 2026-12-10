@@ -1,7 +1,7 @@
 // 실시간 버스 설정
 // api: Cloudflare Worker 주소 (예: "https://yongmun-bus.xxxx.workers.dev"). 비어 있으면 실시간 칸을 숨김.
 window.LIVE = {
-  api: "",
+  api: "https://yongmun-bus.mentis00.workers.dev",
   refreshSec: 30,
   // 탭별로 보여줄 정류장 (정류장 번호 5자리)
   stops: {

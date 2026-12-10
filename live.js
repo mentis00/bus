@@ -34,8 +34,10 @@
     if (b.min !== null && b.min !== undefined) parts.push("<b>약 " + b.min + "분</b>");
     if (b.stops !== null && b.stops !== undefined) parts.push(b.stops + "정거장 전");
     if (b.plate) parts.push(esc(b.plate.slice(-4)) + "호");
-    if (b.seats !== null && b.seats !== undefined) parts.push("빈자리 " + b.seats);
-    return parts.join(" · ");
+    if (b.crowded) parts.push(esc(b.crowded));
+    var s = parts.join(" · ");
+    if (b.at) s += "<small>지금 " + esc(b.at) + "</small>";
+    return s;
   }
 
   function render() {
@@ -57,6 +59,7 @@
           html += '<p class="hint">정류장 정보를 찾지 못했어요.</p></div>';
           return;
         }
+        st.buses = (st.buses || []).filter(function (r) { return r.bus && r.bus.length; });
         if (!st.buses.length) {
           html += '<p class="hint">지금 다가오는 버스가 없어요.</p></div>';
           return;
