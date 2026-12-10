@@ -54,6 +54,47 @@
     }).filter(Boolean);
   }
 
+  // 목적지 기준 버스 목록 만들기: plate → {route, min, stops, at}
+  function tripsFor(tab, market) {
+    return (CFG.trips && CFG.trips[tab] || []).map(function (t) {
+      return market && t.market ? Object.assign({}, t, t.market) : t;
+    }).filter(function (t) { return t.to; });
+  }
+  function platesAt(nos) {
+    var set = {};
+    nos.forEach(function (no) {
+      var st = lastData.stops && lastData.stops[no];
+      ((st && st.buses) || []).forEach(function (r) {
+        (r.bus || []).forEach(function (b) { if (b.plate) set[b.plate] = true; });
+      });
+    });
+    return set;
+  }
+  // 목적지에 다가오는 버스 중 이 여정에 맞는 것 (회차 중인 버스 제외)
+  function destBuses(t) {
+    var st = lastData.stops && lastData.stops[t.to];
+    var out = [];
+    ((st && st.buses) || []).forEach(function (r) {
+      if (t.routes.indexOf(r.route) < 0) return;
+      var loop = (t.loop || []).indexOf(r.route) >= 0;
+      if (!loop && t.leg && r.sta != null && r.turn != null) {
+        if ((t.leg === "down") !== (r.sta > r.turn)) return;            // 목적지를 반대 방향으로 지나는 기록
+      }
+      (r.bus || []).forEach(function (b) {
+        if (!loop && t.leg === "down" && b.stops != null && r.turn != null && r.sta - b.stops <= r.turn) return; // 아직 올라가는 중(회차)
+        out.push({ route: r.route, b: b, t: t });
+      });
+    });
+    return out;
+  }
+  function clock(min) {
+    var d = new Date(Date.now() + min * 60000);
+    return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2);
+  }
+  function etaText(label, b) {
+    return label + " 도착 <b>약 " + b.min + "분</b> (" + clock(b.min) + ")";
+  }
+
   function busText(b) {
     var parts = [];
     if (b.min !== null && b.min !== undefined) parts.push("<b>약 " + b.min + "분</b>");
@@ -76,15 +117,24 @@
       var html = "";
       var market = window.BUS_APP && window.BUS_APP.isMarket();
       if (market && tab === "back") html += '<p class="market-hint">🛒 장날이라 용문역에는 버스가 서지 않아요. 정육점에서 타세요.</p>';
+      // 목적지 도착 예상 (번호판으로 같은 버스 찾기)
+      var trips = tripsFor(tab, market);
+      var destByPlate = {};
+      trips.forEach(function (t) {
+        destBuses(t).forEach(function (x) { if (x.b.plate && x.b.min != null) destByPlate[x.b.plate] = x; });
+      });
       (CFG.stops[tab] || []).forEach(function (s) {
         if (market && (CFG.marketHide || []).indexOf(s.no) >= 0) return;
         var st = lastData.stops && lastData.stops[s.no];
+        var buses = st && !st.error ? filterLeg(st.buses || [], s.leg) : [];
+        if (s.only) buses = buses.filter(function (r) { return s.only.indexOf(r.route) >= 0; });
+        if (s.hideEmpty && !buses.length) return;
         html += '<div class="live-stop"><div class="live-stop-name">' + esc(s.label) + "</div>";
         if (!st || st.error) {
           html += '<p class="hint">정류장 정보를 찾지 못했어요.</p></div>';
           return;
         }
-        st.buses = filterLeg(st.buses || [], s.leg);
+        st = Object.assign({}, st, { buses: buses });
         if (!st.buses.length) {
           html += '<p class="hint">지금 다가오는 버스가 없어요.</p></div>';
           return;
@@ -93,12 +143,37 @@
         st.buses.forEach(function (r) {
           html += '<li><span class="bus-no">' + esc(r.route) + "</span><div>" +
             r.bus.map(function (b, i) {
-              return (i ? '<small>다음 차: ' : "<div>") + busText(b) + (i ? "</small>" : "</div>");
+              var d = b.plate && destByPlate[b.plate];
+              var eta = d ? '<small class="eta">→ ' + etaText(esc(d.t.toLabel), d.b) + "</small>" : "";
+              return (i ? '<small>다음 차: ' : "<div>") + busText(b) + (i ? "</small>" : "</div>") + (i ? "" : eta);
             }).join("") +
             (r.dest ? "<small>" + esc(r.dest) + " 방면</small>" : "") + "</div></li>";
         });
         html += "</ul></div>";
       });
+      // 지금 운행 중: 타는 곳을 이미 지나 목적지로 가는 버스
+      var running = [];
+      trips.forEach(function (t) {
+        var before = platesAt(t.from);
+        destBuses(t).forEach(function (x) {
+          if (x.b.plate && before[x.b.plate]) return; // 아직 타는 곳 전 → 위 칸에 나옴
+          running.push(x);
+        });
+      });
+      running.sort(function (a, b) { return (a.b.min || 0) - (b.b.min || 0); });
+      html += '<div class="live-stop running"><div class="live-stop-name">🚌 지금 운행 중 · ' +
+        (tab === "go" ? "용문역(정육점)으로 가는 버스" : "조현리·촌장골로 가는 버스") + "</div>";
+      if (!running.length) {
+        html += '<p class="hint">지금 가는 중인 버스가 없어요.</p></div>';
+      } else {
+        html += '<ul class="live-list">' + running.map(function (x) {
+          return '<li><span class="bus-no">' + esc(x.route) + "</span><div><div>" +
+            (x.b.min != null ? etaText(esc(x.t.toLabel), x.b) : esc(x.t.toLabel) + "으로 가는 중") + "</div>" +
+            "<small>" + (x.b.at ? "지금 " + esc(x.b.at) : "") + (x.b.stops != null ? " · " + x.b.stops + "정거장 남음" : "") +
+            (x.b.plate ? " · " + esc(x.b.plate.slice(-4)) + "호" : "") + "</small></div></li>";
+        }).join("") + "</ul></div>";
+      }
+
       var t = new Date(lastData.time || Date.now());
       html += '<p class="live-time">' + ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2) +
         ":" + ("0" + t.getSeconds()).slice(-2) + " 기준 · " + CFG.refreshSec + "초마다 새로 고침</p>";
@@ -114,8 +189,15 @@
     loading = true;
     // 보고 있는 탭의 정류장만 요청 (공공데이터 하루 한도 아끼기)
     var market = window.BUS_APP && window.BUS_APP.isMarket();
-    var nos = (CFG.stops[tab === "back" ? "back" : "go"] || []).map(function (s) { return s.no; })
+    var key = tab === "back" ? "back" : "go";
+    var nos = (CFG.stops[key] || []).map(function (s) { return s.no; })
       .filter(function (no) { return !(market && (CFG.marketHide || []).indexOf(no) >= 0); });
+    tripsFor(key, market).forEach(function (t) {
+      [t.to].concat(t.from).forEach(function (no) {
+        if (nos.indexOf(no) < 0 && !(market && (CFG.marketHide || []).indexOf(no) >= 0)) nos.push(no);
+      });
+    });
+    nos = nos.slice(0, 5); // Worker 한 번에 5곳까지
     var ctl = new AbortController();
     var to = setTimeout(function () { ctl.abort(); }, 10000);
     fetch(API + "/arrivals?stops=" + nos.join(","), { signal: ctl.signal })
