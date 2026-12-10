@@ -236,11 +236,12 @@
       g.times.forEach(function (tm) {
         var dep = toMin(tm[0]);
         var hall = [dep + g.hallOffset[0], dep + g.hallOffset[1]];
-        var st = [hall[0] + B.hallToStation, hall[1] + B.hallToStation];
+        var ts = g.toStop || [B.hallToStation, B.hallToStation];
+        var st = [hall[0] + ts[0], hall[1] + ts[1]];
         if (st[1] <= latest) {
           // 이미 마을회관을 지나간 버스는 제외
           if (now !== null && hall[1] < now) { goOptions.cut++; return; }
-          opts.push({ no: tm[1], origin: g.origin, dep: dep, hall: hall, st: st, stop: stop, walk: walk });
+          opts.push({ no: tm[1], origin: g.origin, dep: dep, hall: hall, st: st, stop: stop, walk: walk, board: g.board });
         }
       });
     });
@@ -273,7 +274,8 @@
         '<h3><span class="bus-no">' + esc(o.no) + "</span>번 버스 " +
         '<span class="wait">(버스 도착 후 열차 대기 ' + durRange(spare[0], spare[1]) + ")</span></h3>" +
         '<ol class="steps">' +
-        "<li><b>" + fmt(o.hall[0] - 5) + "</b>까지 조현리마을회관 정류장에 나가세요" +
+        "<li><b>" + fmt(o.hall[0] - 5) + "</b>까지 조현리마을회관 " + (o.board ? "<b>" + esc(o.board) + "</b>" : "정류장") + "에 나가세요" +
+        (o.board ? '<small class="note">⚠️ 이 버스는 조현리 쪽을 한 바퀴 돌아서 정육점으로 가요</small>' : "") +
         "<small>버스 도착 예상 " + range(o.hall[0], o.hall[1]) + " (" + esc(o.origin) + " " + fmt(o.dep) + " 출발)</small></li>" +
         (o.walk
           ? "<li>" + (state.market ? "🛒 장날: " : "") + "정육점 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
@@ -387,8 +389,10 @@
     });
     h += '<h2 class="sec">🏡 조현리마을회관에서 용문역(정육점)으로</h2>';
     B.fromHall.forEach(function (g) {
-      h += table(g.name + (g.stop ? " → " + g.stop : ""), g.origin + " 출발 시각 · 조현리마을회관 도착 약 " + g.hallOffset.join("~") +
-        "분 후 · " + (g.stop ? g.stop + "까지 +" + B.hallToStation + "분, 용문역까지 걸어서 " + B.walkButcher + "분"
+      var ts = g.toStop ? g.toStop.join("~") : B.hallToStation;
+      h += table(g.name + (g.stop ? " → " + g.stop : ""), g.origin + " 출발 시각 · 조현리마을회관" + (g.board ? " " + g.board : "") +
+        " 도착 약 " + g.hallOffset.join("~") +
+        "분 후 · " + (g.stop ? g.stop + "까지 +" + ts + "분, 용문역까지 걸어서 " + B.walkButcher + "분"
           : "용문역까지 +" + B.hallToStation + "분"), g.times);
     });
 
