@@ -14,7 +14,7 @@
 //
 // 운행 기록 모으기 (선택 — 시간대별 도착 예상을 정확히 하려고 한 달 정도 모음)
 //   D1 데이터베이스를 DB 라는 이름으로 연결하고, Cron Trigger "* * * * *" 를 추가하면
-//   시간표상 버스가 다니는 시간에만 COLLECT_EVERY 분마다 버스 위치를 저장한다.
+//   버스가 다니는 동안 위치를 저장한다 (목표 정류장 근처는 1분, 나머지 3분, 다 지나면 멈춤).
 //   GET /collect/status                     오늘·전체 저장 개수 (잘 모이는지 확인)
 //   GET /collect/export?from=2026-12-11&to=2027-01-10   저장한 기록 CSV (정류장 이름 포함)
 
@@ -68,7 +68,12 @@ export default {
 };
 
 // ---------- 운행 기록 모으기 ----------
-// 노선별 용문터미널 출발 시각 (사이트 시간표와 같게). 이 시각 -5분 ~ +80분 동안만 위치를 저장
+// 방식: 매분 깨어나서, 노선마다 "지금 조회할 때인지" 정한다
+//   - 출발 구간(터미널 → 첫 목표 정류장 전): 1분 간격
+//   - 목표 정류장까지 NEAR 정거장 이내: 1분 간격, 그보다 멀면 3분 간격
+//   - 버스가 목표 정류장을 모두 지나면 다음 출발 시각까지 멈춤
+//   - 조회 시작 시각은 최근 7일 동안 버스가 처음 나타난 시각(중간값)으로 자동 조정
+// 노선별 용문터미널 출발 시각 (사이트 시간표와 같게)
 const SCHEDULE = {
   "7": ["07:15"],
   "7-8": ["10:30", "15:00", "16:30", "20:00", "21:00"],
@@ -79,9 +84,13 @@ const SCHEDULE = {
   "77-10": ["17:20"],
   "7-4": ["07:50", "09:20", "11:00", "13:00", "16:00", "17:00", "18:00", "19:00"],
 };
-const WINDOW = [-5, 80];
-// 몇 분마다 저장할지 (3분이면 위치 조회 하루 약 700회 → 개발계정 한도 1000회 안)
-const COLLECT_EVERY = 3;
+// 목표 정류장: 용문역(올라가는 쪽)·정육점 두 곳·마을회관 두 곳·용문축협(내려오는 용문역 대신)·덕촌1리
+const TARGETS = ["45928", "45214", "45213", "45871", "45872", "45224", "45242"];
+const NEAR = 3;            // 목표 정류장까지 이 정거장 이내면 촘촘하게
+const FAST = 1, SLOW = 4;  // 조회 간격(분)
+const PRE = 5;             // 출발 예정보다 몇 분 먼저 지켜보기 시작
+const MAX_RUN = 90;        // 출발 후 최대 몇 분까지 지켜볼지
+const ADJ_LIMIT = 10;      // 시작 시각 자동 조정 최대 ±분
 
 function kst(d = new Date()) {
   const k = new Date(d.getTime() + 9 * 3600 * 1000);
@@ -90,10 +99,14 @@ function kst(d = new Date()) {
 function hmToMin(t) { const [h, m] = t.split(":").map(Number); return h * 60 + m; }
 
 async function ensureTable(env) {
-  await env.DB.prepare(
-    "CREATE TABLE IF NOT EXISTS samples (day TEXT, hm TEXT, ts INTEGER, route TEXT, plate TEXT, seq INTEGER, station TEXT)"
-  ).run();
-  await env.DB.prepare("CREATE INDEX IF NOT EXISTS samples_day ON samples(day)").run();
+  await env.DB.batch([
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS samples (day TEXT, hm TEXT, ts INTEGER, route TEXT, plate TEXT, seq INTEGER, station TEXT)"),
+    env.DB.prepare("CREATE INDEX IF NOT EXISTS samples_day ON samples(day)"),
+    // 출발 회차별로 버스가 처음 보인 시각 (출발 예정과의 차이, 분)
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS starts (day TEXT, route TEXT, dep TEXT, off INTEGER, PRIMARY KEY (day, route, dep))"),
+    // 노선별 다음 조회 시각·멈춤 시각 (ms)
+    env.DB.prepare("CREATE TABLE IF NOT EXISTS poll_state (route TEXT PRIMARY KEY, next_ts INTEGER, done_until INTEGER)"),
+  ]);
 }
 
 // 노선 번호 → 노선 ID (양평 노선, 하루 캐시)
@@ -104,26 +117,84 @@ async function routeIdOf(name, env, ctx) {
   return r ? String(r.routeId) : "";
 }
 
+// 노선의 목표 정류장 순번들 (하루 캐시)
+async function targetSeqs(routeId, env, ctx) {
+  const body = await gbis("busrouteservice/v2/getBusRouteStationListv2", { routeId }, env, ctx, 86400);
+  return list(body, "busRouteStationList")
+    .filter((s) => TARGETS.includes(String(s.mobileNo || "").trim()))
+    .map((s) => num(s.stationSeq)).filter((n) => n !== null).sort((a, b) => a - b);
+}
+
+// 최근 7일, 이 출발 회차에서 버스가 처음 보인 시각 차이의 중간값
+async function startAdj(env, route, dep, day) {
+  const r = await env.DB.prepare("SELECT off FROM starts WHERE route = ? AND dep = ? AND day < ? ORDER BY day DESC LIMIT 7")
+    .bind(route, dep, day).all();
+  const v = r.results.map((x) => x.off).sort((a, b) => a - b);
+  if (!v.length) return 0;
+  const m = v[Math.floor(v.length / 2)];
+  return Math.max(-ADJ_LIMIT, Math.min(ADJ_LIMIT, m));
+}
+
+// 지금 지켜볼 출발 회차 {dep, nextStartMin} 또는 null
+async function activeRun(env, route, now) {
+  const deps = SCHEDULE[route];
+  const runs = [];
+  for (const dep of deps) {
+    const adj = await startAdj(env, route, dep, now.day);
+    runs.push({ dep, adj, start: hmToMin(dep) + adj - PRE, end: hmToMin(dep) + MAX_RUN });
+  }
+  runs.sort((a, b) => a.start - b.start);
+  const i = runs.findIndex((r) => now.min >= r.start && now.min <= r.end);
+  if (i < 0) return null;
+  const next = runs.slice(i + 1).find((r) => r.start > now.min);
+  return { dep: runs[i].dep, adj: runs[i].adj, nextStartMin: next ? next.start : 24 * 60 };
+}
+
+function minToday(now, min) { return Date.now() + (min - now.min) * 60000 - new Date().getUTCSeconds() * 1000; }
+
 async function collect(env, ctx) {
   if (!env.DB) return;
-  const now = kst();
-  if (now.min % COLLECT_EVERY !== 0) return;
-  const routes = Object.keys(SCHEDULE).filter((r) => SCHEDULE[r].some((t) => {
-    const d = now.min - hmToMin(t);
-    return d >= WINDOW[0] && d <= WINDOW[1];
-  }));
-  if (!routes.length) return;
   await ensureTable(env);
+  const now = kst();
   const ts = Date.now();
   const rows = [];
-  for (const name of routes) {
+  for (const name of Object.keys(SCHEDULE)) {
+    const run = await activeRun(env, name, now);
+    if (!run) continue;
+    const st = (await env.DB.prepare("SELECT next_ts, done_until FROM poll_state WHERE route = ?").bind(name).first()) || {};
+    if ((st.done_until || 0) > ts) continue;          // 목표 정류장을 다 지나 쉬는 중
+    if ((st.next_ts || 0) > ts + 10000) continue;       // 아직 다음 조회 시각 전
     const routeId = await routeIdOf(name, env, ctx);
     if (!routeId) continue;
-    const body = await gbis("buslocationservice/v2/getBusLocationListv2", { routeId }, env, ctx, 60);
-    for (const b of list(body, "busLocationList")) {
-      rows.push(env.DB.prepare("INSERT INTO samples VALUES (?, ?, ?, ?, ?, ?, ?)")
-        .bind(now.day, now.hm, ts, name, b.plateNo || "", num(b.stationSeq), String(b.stationId || "")));
+    const body = await gbis("buslocationservice/v2/getBusLocationListv2", { routeId }, env, ctx, 30);
+    const buses = list(body, "busLocationList").map((b) => ({ plate: b.plateNo || "", seq: num(b.stationSeq), station: String(b.stationId || "") }));
+    for (const b of buses) {
+      rows.push(env.DB.prepare("INSERT INTO samples VALUES (?, ?, ?, ?, ?, ?, ?)").bind(now.day, now.hm, ts, name, b.plate, b.seq, b.station));
     }
+    // 다음 조회 간격 정하기 (버스가 여러 대면 가장 촘촘한 쪽)
+    const targets = await targetSeqs(routeId, env, ctx);
+    // 출발 구간(첫 목표 정류장 전)에 버스가 처음 보인 시각 기록 → 다음 날부터 시작 시각 조정에 씀
+    //   (앞 회차 버스가 아직 달리는 경우는 빼려고 출발 구간에 있는 버스만 봄)
+    const off = now.min - hmToMin(run.dep);
+    if (targets.length && Math.abs(off) <= 30 && buses.some((b) => b.seq !== null && b.seq < targets[0])) {
+      rows.push(env.DB.prepare("INSERT OR IGNORE INTO starts VALUES (?, ?, ?, ?)").bind(now.day, name, run.dep, off));
+    }
+    let every = SLOW, done = false;
+    // 아직 버스가 안 보이면: 예상 출발 시각 -2분 ~ +6분 사이는 1분 간격으로 기다림 (출발 시각을 정확히 잡으려고)
+    const fromDep = now.min - (hmToMin(run.dep) + run.adj);
+    if (!buses.length && fromDep >= -2 && fromDep <= 6) every = FAST;
+    if (buses.length && targets.length) {
+      const last = targets[targets.length - 1];
+      done = buses.every((b) => b.seq !== null && b.seq > last);
+      for (const b of buses) {
+        if (b.seq === null) continue;
+        if (b.seq < targets[0]) every = FAST;                                   // 출발 구간
+        if (targets.some((t) => t - b.seq >= 0 && t - b.seq <= NEAR)) every = FAST; // 목표 정류장 근처
+      }
+    }
+    const next = ts + every * 60000;
+    const doneUntil = done ? minToday(now, run.nextStartMin) : 0;
+    rows.push(env.DB.prepare("INSERT OR REPLACE INTO poll_state VALUES (?, ?, ?)").bind(name, next, doneUntil));
   }
   if (rows.length) await env.DB.batch(rows);
 }
@@ -132,10 +203,12 @@ async function collectStatus(env) {
   if (!env.DB) return { ok: false, error: "D1 데이터베이스(DB)가 연결되지 않았어요." };
   await ensureTable(env);
   const today = kst().day;
-  const t = await env.DB.prepare("SELECT COUNT(*) n, COUNT(DISTINCT route||plate) buses FROM samples WHERE day = ?").bind(today).first();
+  const t = await env.DB.prepare("SELECT COUNT(*) n, COUNT(DISTINCT ts) polls, COUNT(DISTINCT route||plate) buses FROM samples WHERE day = ?").bind(today).first();
   const all = await env.DB.prepare("SELECT COUNT(*) n, COUNT(DISTINCT day) days, MIN(day) first, MAX(day) last FROM samples").first();
   const last = await env.DB.prepare("SELECT day, hm, route, plate, seq FROM samples ORDER BY ts DESC LIMIT 5").all();
-  return { ok: true, today: { day: today, samples: t.n, buses: t.buses }, all, recent: last.results, every: COLLECT_EVERY + "분" };
+  const starts = await env.DB.prepare("SELECT route, dep, off FROM starts WHERE day = ? ORDER BY route, dep").bind(today).all();
+  return { ok: true, today: { day: today, samples: t.n, polls: t.polls, buses: t.buses }, all, recent: last.results,
+    started_today: starts.results, rule: "출발 구간·목표 근처 " + FAST + "분, 그 외 " + SLOW + "분, 목표 다 지나면 멈춤" };
 }
 
 async function collectExport(url, env, ctx, cors) {
