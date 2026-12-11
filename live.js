@@ -111,7 +111,7 @@
   sheet.innerHTML = '<div class="route-box" role="dialog" aria-modal="true"><div class="route-head"><h2></h2>' +
     '<button type="button" class="route-close" aria-label="닫기">✕</button></div><div class="route-body"></div></div>';
   document.body.appendChild(sheet);
-  var mapState = null, mapTimer = null, seenAt = {};
+  var mapState = null, mapTimer = null;
   function closeMap() { sheet.hidden = true; mapState = null; clearInterval(mapTimer); }
   sheet.addEventListener("click", function (e) { if (e.target === sheet || e.target.closest(".route-close")) closeMap(); });
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !sheet.hidden) closeMap(); });
@@ -167,25 +167,8 @@
     if (!d.buses || !d.buses.length) {
       if (ms.pos != null && !buses.some(function (b) { return b.plate === ms.plate; })) buses.push({ seq: ms.pos, plate: ms.plate });
     }
-    // 정류장에 서 있는지, 정류장 사이(출발함·곧 도착)인지 정하기
-    //   위치 API가 상태(stateCd)를 주면 그대로, 아니면 같은 정류장 순번에 머문 시간으로 짐작
-    var now = Date.now();
-    var bySeq = {}, gapSeq = {};
-    buses.forEach(function (b) {
-      if (b.seq == null) return;
-      var key = b.plate || "seq" + b.seq;
-      var h = seenAt[key];
-      if (!h || h.seq !== b.seq) h = seenAt[key] = { seq: b.seq, since: now };
-      var phase = b.state === 1 ? "at" : b.state === 2 ? "dep" : (now - h.since < 60000 ? "dep" : "near");
-      b.phase = phase;
-      if (phase === "at") (bySeq[b.seq] = bySeq[b.seq] || []).push(b);
-      else (gapSeq[b.seq] = gapSeq[b.seq] || []).push(b);
-    });
-    function busLine(b) {
-      return '<div class="bus-here">🚌 ' + (b.plate ? esc(b.plate.slice(-4)) + "호" : "버스") +
-        (b.phase === "dep" ? ' <span class="phase">출발함</span>' : b.phase === "near" ? ' <span class="phase near">곧 도착</span>' : "") +
-        (b.crowded ? " · " + esc(b.crowded) : "") + (ms.plate && b.plate === ms.plate ? " <b>← 누른 버스</b>" : "") + "</div>";
-    }
+    var bySeq = {};
+    buses.forEach(function (b) { if (b.seq != null) (bySeq[b.seq] = bySeq[b.seq] || []).push(b); });
     var html = '<ol class="route-line">';
     d.stations.forEach(function (s) {
       var here = bySeq[s.seq] || [];
@@ -195,12 +178,10 @@
         '<span class="dot"></span><div><span class="st-name">' + (star ? "★ " : "") + esc(s.name) + "</span>" +
         (s.no ? ' <small class="st-no">' + esc(s.no) + "</small>" : "") +
         (s.turn ? ' <span class="turn-tag">↩ 반환점</span>' : "") +
-        here.map(busLine).join("") + "</div></li>";
-      var gap = (gapSeq[s.seq] || []).sort(function (a, b) { return a.phase === "dep" ? -1 : 1; });
-      if (gap.length) {
-        var gmine = gap.some(function (b) { return ms.plate && b.plate === ms.plate; });
-        html += '<li class="gap has-bus' + (gmine ? " mine" : "") + '"><span class="dot"></span><div>' + gap.map(busLine).join("") + "</div></li>";
-      }
+        here.map(function (b) {
+          return '<div class="bus-here">🚌 ' + (b.plate ? esc(b.plate.slice(-4)) + "호" : "버스") +
+            (b.crowded ? " · " + esc(b.crowded) : "") + (ms.plate && b.plate === ms.plate ? " <b>← 누른 버스</b>" : "") + "</div>";
+        }).join("") + "</div></li>";
     });
     html += "</ol>";
     var t = new Date();

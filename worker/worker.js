@@ -246,7 +246,6 @@ async function routeMap(routeId, env, ctx) {
       seq: num(b.stationSeq),
       plate: b.plateNo || "",
       crowded: CROWDED[num(b.crowded)] || "",
-      state: num(b.stateCd), // 있으면: 0 교차로 통과, 1 정류소 도착, 2 정류소 출발
     }));
   } catch (e) {
     locError = String(e && e.message || e); // 위치 API를 못 쓰면 사이트가 도착 정보로 위치를 짐작
