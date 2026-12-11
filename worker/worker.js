@@ -175,9 +175,17 @@ async function collect(env, ctx) {
     const targets = await targetSeqs(routeId, env, ctx);
     // 출발 구간(첫 목표 정류장 전)에 버스가 처음 보인 시각 기록 → 다음 날부터 시작 시각 조정에 씀
     //   (앞 회차 버스가 아직 달리는 경우는 빼려고 출발 구간에 있는 버스만 봄)
+    //   회차 구간에서 순번이 처음부터 다시 매겨지는 노선(7-4 등)이 있어서,
+    //   최근 25분 안에 이미 보였던 차량은 "새 출발"로 치지 않음
     const off = now.min - hmToMin(run.dep);
-    if (targets.length && Math.abs(off) <= 30 && buses.some((b) => b.seq !== null && b.seq < targets[0])) {
-      rows.push(env.DB.prepare("INSERT OR IGNORE INTO starts VALUES (?, ?, ?, ?)").bind(now.day, name, run.dep, off));
+    const starters = buses.filter((b) => targets.length && b.seq !== null && b.seq < targets[0]);
+    if (off >= -10 && off <= 20 && starters.length) {
+      const seen = await env.DB.prepare("SELECT DISTINCT plate FROM samples WHERE route = ? AND ts > ? AND ts < ?")
+        .bind(name, ts - 25 * 60000, ts).all();
+      const old = new Set(seen.results.map((x) => x.plate));
+      if (starters.some((b) => !old.has(b.plate))) {
+        rows.push(env.DB.prepare("INSERT OR IGNORE INTO starts VALUES (?, ?, ?, ?)").bind(now.day, name, run.dep, off));
+      }
     }
     let every = SLOW, done = false;
     // 아직 버스가 안 보이면: 예상 출발 시각 -2분 ~ +6분 사이는 1분 간격으로 기다림 (출발 시각을 정확히 잡으려고)
