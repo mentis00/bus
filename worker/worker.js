@@ -107,7 +107,13 @@ async function ensureTable(env) {
     // 노선별 다음 조회 시각·멈춤 시각 (ms)
     env.DB.prepare("CREATE TABLE IF NOT EXISTS poll_state (route TEXT PRIMARY KEY, next_ts INTEGER, done_until INTEGER)"),
   ]);
+  // 예전 표에 도착·출발 상태 칸 추가 (이미 있으면 그냥 넘어감)
+  if (!stateColReady) {
+    try { await env.DB.prepare("ALTER TABLE samples ADD COLUMN state INTEGER").run(); } catch (e) { /* 이미 있음 */ }
+    stateColReady = true;
+  }
 }
+let stateColReady = false;
 
 // 노선 번호 → 노선 ID (양평 노선, 하루 캐시)
 async function routeIdOf(name, env, ctx) {
@@ -167,9 +173,10 @@ async function collect(env, ctx) {
     const routeId = await routeIdOf(name, env, ctx);
     if (!routeId) continue;
     const body = await gbis("buslocationservice/v2/getBusLocationListv2", { routeId }, env, ctx, 30);
-    const buses = list(body, "busLocationList").map((b) => ({ plate: b.plateNo || "", seq: num(b.stationSeq), station: String(b.stationId || "") }));
+    const buses = list(body, "busLocationList").map((b) => ({ plate: b.plateNo || "", seq: num(b.stationSeq), station: String(b.stationId || ""), state: num(b.stateCd) }));
     for (const b of buses) {
-      rows.push(env.DB.prepare("INSERT INTO samples VALUES (?, ?, ?, ?, ?, ?, ?)").bind(now.day, now.hm, ts, name, b.plate, b.seq, b.station));
+      rows.push(env.DB.prepare("INSERT INTO samples (day, hm, ts, route, plate, seq, station, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .bind(now.day, now.hm, ts, name, b.plate, b.seq, b.station, b.state));
     }
     // 다음 조회 간격 정하기 (버스가 여러 대면 가장 촘촘한 쪽)
     const targets = await targetSeqs(routeId, env, ctx);
@@ -224,7 +231,7 @@ async function collectExport(url, env, ctx, cors) {
   const from = url.searchParams.get("from") || "2000-01-01";
   const to = url.searchParams.get("to") || "2999-12-31";
   const res = await env.DB.prepare(
-    "SELECT day, hm, route, plate, seq, station FROM samples WHERE day BETWEEN ? AND ? ORDER BY route, day, plate, ts"
+    "SELECT day, hm, route, plate, seq, station, state FROM samples WHERE day BETWEEN ? AND ? ORDER BY route, day, plate, ts"
   ).bind(from, to).all();
   // 노선별 정류장 순번 → 번호·이름
   const names = {};
@@ -240,11 +247,12 @@ async function collectExport(url, env, ctx, cors) {
       if (s.stationId != null && !names[r].id[String(s.stationId)]) names[r].id[String(s.stationId)] = v;
     }
   }
-  const lines = ["day,time,route,plate,seq,station_id,stop_no,stop_name"];
+  const lines = ["day,time,route,plate,seq,state,station_id,stop_no,stop_name"];
+  const STATE = { 0: "사이", 1: "도착", 2: "출발" };
   for (const x of res.results) {
     const nm = names[x.route] || { seq: {}, id: {} };
     const n = (x.station && nm.id[x.station]) || nm.seq[x.seq] || ["", ""];
-    lines.push([x.day, x.hm, x.route, x.plate, x.seq, x.station || "", n[0], '"' + String(n[1]).replace(/"/g, "'") + '"'].join(","));
+    lines.push([x.day, x.hm, x.route, x.plate, x.seq, STATE[x.state] || "", x.station || "", n[0], '"' + String(n[1]).replace(/"/g, "'") + '"'].join(","));
   }
   return new Response("\ufeff" + lines.join("\n"), {
     headers: { ...cors, "Content-Type": "text/csv; charset=utf-8",
@@ -334,6 +342,7 @@ async function routeMap(routeId, env, ctx) {
       seq: num(b.stationSeq),
       plate: b.plateNo || "",
       crowded: CROWDED[num(b.crowded)] || "",
+      state: num(b.stateCd), // 0 교차로 통과(정류장 사이), 1 정류소 도착, 2 정류소 출발
     }));
   } catch (e) {
     locError = String(e && e.message || e); // 위치 API를 못 쓰면 사이트가 도착 정보로 위치를 짐작

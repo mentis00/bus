@@ -167,8 +167,19 @@
     if (!d.buses || !d.buses.length) {
       if (ms.pos != null && !buses.some(function (b) { return b.plate === ms.plate; })) buses.push({ seq: ms.pos, plate: ms.plate });
     }
-    var bySeq = {};
-    buses.forEach(function (b) { if (b.seq != null) (bySeq[b.seq] = bySeq[b.seq] || []).push(b); });
+    // 경기도 정보의 도착·출발 상태(stateCd)가 있으면: 1 도착 → 정류장에, 0·2 → 정류장 사이에 표시 (짐작 없음)
+    var bySeq = {}, gapSeq = {};
+    buses.forEach(function (b) {
+      if (b.seq == null) return;
+      if (b.state === 0 || b.state === 2) (gapSeq[b.seq] = gapSeq[b.seq] || []).push(b);
+      else (bySeq[b.seq] = bySeq[b.seq] || []).push(b);
+    });
+    function busLine(b) {
+      return '<div class="bus-here">🚌 ' + (b.plate ? esc(b.plate.slice(-4)) + "호" : "버스") +
+        (b.state === 1 ? ' <span class="phase near">정류장 도착</span>' : b.state === 2 ? ' <span class="phase">출발함</span>' :
+          b.state === 0 ? ' <span class="phase">이동 중</span>' : "") +
+        (b.crowded ? " · " + esc(b.crowded) : "") + (ms.plate && b.plate === ms.plate ? " <b>← 누른 버스</b>" : "") + "</div>";
+    }
     var html = '<ol class="route-line">';
     d.stations.forEach(function (s) {
       var here = bySeq[s.seq] || [];
@@ -178,10 +189,12 @@
         '<span class="dot"></span><div><span class="st-name">' + (star ? "★ " : "") + esc(s.name) + "</span>" +
         (s.no ? ' <small class="st-no">' + esc(s.no) + "</small>" : "") +
         (s.turn ? ' <span class="turn-tag">↩ 반환점</span>' : "") +
-        here.map(function (b) {
-          return '<div class="bus-here">🚌 ' + (b.plate ? esc(b.plate.slice(-4)) + "호" : "버스") +
-            (b.crowded ? " · " + esc(b.crowded) : "") + (ms.plate && b.plate === ms.plate ? " <b>← 누른 버스</b>" : "") + "</div>";
-        }).join("") + "</div></li>";
+        here.map(busLine).join("") + "</div></li>";
+      var gap = gapSeq[s.seq] || [];
+      if (gap.length) {
+        var gmine = gap.some(function (b) { return ms.plate && b.plate === ms.plate; });
+        html += '<li class="gap has-bus' + (gmine ? " mine" : "") + '"><span class="dot"></span><div>' + gap.map(busLine).join("") + "</div></li>";
+      }
     });
     html += "</ol>";
     var t = new Date();

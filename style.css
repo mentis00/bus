@@ -236,3 +236,9 @@ input[type="time"]:focus { outline: none; border-color: var(--accent); }
 .route-line .st-no { color: var(--muted); }
 .route-line .turn-tag { font-size: .75rem; background: #eef2ff; color: #3730a3; border-radius: 999px; padding: 1px 8px; }
 .route-line .bus-here { font-size: .88rem; color: #2f6fd6; font-weight: 600; }
+/* 정류장 사이를 달리는 버스 (경기도 정보의 출발·통과 상태일 때만) */
+.route-line li.gap { padding: 2px 0; }
+.route-line li.gap .dot { width: 11px; height: 11px; border-width: 0; background: #2f6fd6; margin: 4px 2px 0; }
+.route-line li.gap.mine .dot { background: #f59e0b; }
+.route-line .phase { font-size: .75rem; background: #e0ecff; color: #1d4ed8; border-radius: 999px; padding: 1px 7px; }
+.route-line .phase.near { background: #dcfce7; color: #15803d; }
