@@ -242,3 +242,6 @@ input[type="time"]:focus { outline: none; border-color: var(--accent); }
 .route-line li.gap.mine .dot { background: #f59e0b; }
 .route-line .phase { font-size: .75rem; background: #e0ecff; color: #1d4ed8; border-radius: 999px; padding: 1px 7px; }
 .route-line .phase.near { background: #dcfce7; color: #15803d; }
+/* 추천 카드 안의 실시간 도착 */
+.live-eta { margin: 4px 0 2px; padding: 4px 10px; border-radius: 10px; background: #eaf2ff; color: #1d4ed8; font-weight: 600; font-size: .92rem; }
+.live-eta small { display: inline; margin-left: 6px; color: #4b6bb3; font-weight: 400; }

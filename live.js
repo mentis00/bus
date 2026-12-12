@@ -325,7 +325,12 @@
       .then(function (d) { lastData = d; })
       .catch(function (e) { lastData = { error: String(e) }; })
       .then(function () { lastData.tab = tab === "back" ? "back" : "go"; })
-      .then(function () { clearTimeout(to); loading = false; render(); });
+      .then(function () {
+        clearTimeout(to); loading = false; render();
+        // 추천 카드(app.js)에서도 실시간 도착 시각을 쓰도록 알려 줌
+        window.LIVE_STATE = { data: lastData, at: Date.now(), tab: lastData.tab };
+        window.dispatchEvent(new CustomEvent("livedata"));
+      });
   }
 
   function start() {
