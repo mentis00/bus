@@ -301,16 +301,19 @@
     });
   }
 
-  // 운행을 마치고 용문터미널(기점)에 서 있는 버스 빼기
-  //   종점(용문터미널)에 들어오면 다음 운행 기점(1번)으로 잡혀서 "곧 출발할 버스"처럼 보임.
-  //   시간표에 그 노선의 터미널 출발이 곧(-5분~+25분) 없으면 운행 끝난 차로 봄.
+  // 운행을 마친 버스 빼기 (모든 노선 공통)
+  //   종점에 들어온 차는 다음 운행의 앞부분(1번 용문터미널, 6번 용문축협 등)으로 잡혀서
+  //   "곧 출발하는 버스"처럼 보임 (실제 기록: 7-8이 39번 축협 → 6번으로 바뀐 뒤 그대로 서 있음).
+  //   출발 구간(앞쪽 PARK_SEQ 정류장 이내)에 있는데, 시간표상 그 노선의 터미널 출발이
+  //   -15분~+25분 안에 없으면 운행 끝난 차로 봄.
+  var PARK_SEQ = 7;
   function departsSoon(route) {
     var now = nowMin(), soon = false;
     ((window.BUS && window.BUS.fromStation) || []).forEach(function (g) {
       (g.times || []).forEach(function (t) {
         if (t[1] !== route) return;
         var d = hm(t[0]);
-        if (d - now >= -5 && d - now <= 25) soon = true;
+        if (d - now >= -15 && d - now <= 25) soon = true;
       });
     });
     return soon;
@@ -323,7 +326,7 @@
         if (r.sta == null) return r;
         var soon = null;
         var bus = (r.bus || []).filter(function (b) {
-          if (b.stops == null || r.sta - b.stops > 1) return true;   // 이미 출발해서 달리는 중
+          if (b.stops == null || r.sta - b.stops > PARK_SEQ) return true; // 출발 구간을 지나 달리는 중
           if (soon === null) soon = departsSoon(r.route);
           return soon;
         });
