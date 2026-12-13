@@ -4,7 +4,7 @@
   var CFG = window.LIVE || {};
   if (!CFG.api) return;
   var API = CFG.api.replace(/\/+$/, "");
-  var timer = null, lastData = null, loading = false;
+  var timer = null, lastData = null, loading = false, lastGood = {}, failCount = 0;
 
   function esc(s) {
     return String(s).replace(/[&<>"]/g, function (c) {
@@ -296,7 +296,7 @@
 
       var t = new Date(lastData.time || Date.now());
       html += '<p class="live-time">' + ("0" + t.getHours()).slice(-2) + ":" + ("0" + t.getMinutes()).slice(-2) +
-        ":" + ("0" + t.getSeconds()).slice(-2) + " 기준 · " + CFG.refreshSec + "초마다 새로 고침</p>";
+        ":" + ("0" + t.getSeconds()).slice(-2) + " 기준 · " + (lastData.stale ? "연결이 잠깐 느려 직전 정보예요 · 다시 불러오는 중" : CFG.refreshSec + "초마다 새로 고침") + "</p>";
       body.innerHTML = html;
     });
   }
@@ -319,11 +319,18 @@
     });
     nos = nos.slice(0, 5); // Worker 한 번에 5곳까지
     var ctl = new AbortController();
-    var to = setTimeout(function () { ctl.abort(); }, 10000);
+    var to = setTimeout(function () { ctl.abort(); }, 15000);
     fetch(API + "/arrivals?stops=" + nos.join(","), { signal: ctl.signal })
       .then(function (r) { return r.json(); })
-      .then(function (d) { lastData = d; })
-      .catch(function (e) { lastData = { error: String(e) }; })
+      .then(function (d) { if (d.error) throw new Error(d.error); lastData = d; lastGood[key] = d; failCount = 0; })
+      .catch(function (e) {
+        failCount++;
+        var g = lastGood[key];
+        // 연결이 잠깐 안 될 때는 5분 안의 직전 정보를 계속 보여 주고, 곧 다시 시도
+        if (g && Date.now() - new Date(g.time).getTime() < 5 * 60000) lastData = Object.assign({}, g, { stale: true });
+        else lastData = { error: String(e) };
+        if (failCount <= 2) setTimeout(function () { load(true); }, 5000);
+      })
       .then(function () { lastData.tab = tab === "back" ? "back" : "go"; })
       .then(function () {
         clearTimeout(to); loading = false; render();

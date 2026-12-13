@@ -39,7 +39,10 @@ export default {
           .split(",").map((s) => s.trim()).filter((s) => /^\d{5}$/.test(s)).slice(0, 5);
         if (!stops.length) return json({ error: "stops=45872 처럼 정류장 번호를 넣어 주세요." }, 400, cors);
         const out = {};
-        await Promise.all(stops.map(async (no) => { out[no] = await arrivalsFor(no, env, ctx); }));
+        // 정류장 하나가 실패해도 나머지는 보여 줌
+        await Promise.all(stops.map(async (no) => {
+          try { out[no] = await arrivalsFor(no, env, ctx); } catch (e) { out[no] = { error: String(e && e.message || e) }; }
+        }));
         return json({ time: new Date().toISOString(), stops: out }, 200, cors, ARRIVAL_TTL);
       }
       if (url.pathname === "/raw") {
@@ -267,19 +270,31 @@ async function gbis(path, params, env, ctx, ttl) {
   const hit = await cache.match(cacheKey);
   if (hit) return hit.json();
 
+  // 공공데이터 서버가 가끔 느리거나 실패함 → 6초 안에 답이 없으면 직전 결과(최대 10분)를 대신 씀
+  const staleKey = new Request("https://cache.local/stale/" + path + "?" + qs.toString().replace(/&?serviceKey=[^&]*/, ""));
   qs.set("serviceKey", env.GBIS_KEY);
-  const res = await fetch(API + "/" + path + "?" + qs.toString(), { headers: { Accept: "application/json" } });
-  const text = await res.text();
   let body;
-  try { body = JSON.parse(text); } catch { throw new Error("공공데이터 응답이 JSON이 아니에요: " + text.slice(0, 200)); }
-  const head = (body.response && body.response.msgHeader) || {};
-  // 0: 정상, 4: 결과 없음(운행 버스 없음)
-  if (head.resultCode !== undefined && ![0, 4, "0", "4"].includes(head.resultCode)) {
-    throw new Error("공공데이터 오류 " + head.resultCode + ": " + (head.resultMessage || ""));
+  try {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 6000);
+    const res = await fetch(API + "/" + path + "?" + qs.toString(), { headers: { Accept: "application/json" }, signal: ctl.signal });
+    const text = await res.text();
+    clearTimeout(timer);
+    try { body = JSON.parse(text); } catch { throw new Error("공공데이터 응답이 JSON이 아니에요: " + text.slice(0, 200)); }
+    const head = (body.response && body.response.msgHeader) || {};
+    // 0: 정상, 4: 결과 없음(운행 버스 없음)
+    if (head.resultCode !== undefined && ![0, 4, "0", "4"].includes(head.resultCode)) {
+      throw new Error("공공데이터 오류 " + head.resultCode + ": " + (head.resultMessage || ""));
+    }
+  } catch (e) {
+    const old = await cache.match(staleKey);
+    if (old) return old.json();
+    throw e;
   }
-  ctx.waitUntil(cache.put(cacheKey, new Response(JSON.stringify(body), {
-    headers: { "Content-Type": "application/json", "Cache-Control": "max-age=" + ttl },
-  })));
+  const save = (key, age) => cache.put(key, new Response(JSON.stringify(body), {
+    headers: { "Content-Type": "application/json", "Cache-Control": "max-age=" + age },
+  }));
+  ctx.waitUntil(Promise.all([save(cacheKey, ttl), save(staleKey, Math.max(ttl, 600))]));
   return body;
 }
 
