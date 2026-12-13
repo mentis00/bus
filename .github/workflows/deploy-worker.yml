@@ -1,0 +1,30 @@
+name: Deploy Worker
+
+on:
+  push:
+    branches: [main]
+    paths: ["worker/**"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: 22ac993ac3f9e6def6ece69e28a6988a
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Find D1 database id (busdata)
+        working-directory: worker
+        run: |
+          ID=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database?name=busdata" \
+            | jq -r '.result[] | select(.name=="busdata") | .uuid' | head -n1)
+          if [ -z "$ID" ]; then echo "busdata 데이터베이스를 찾지 못했어요"; exit 1; fi
+          sed -i "s/D1_ID/$ID/" wrangler.toml
+      - name: Deploy
+        working-directory: worker
+        run: npx --yes wrangler@4 deploy

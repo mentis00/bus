@@ -1,0 +1,16 @@
+# Cloudflare Worker 설정 (GitHub에서 자동 배포할 때 사용)
+# 공공데이터 키(GBIS_KEY)는 여기 넣지 않아요. Cloudflare에 Secret으로만 보관돼요.
+name = "yongmun-bus"
+main = "worker.js"
+compatibility_date = "2025-09-01"
+account_id = "22ac993ac3f9e6def6ece69e28a6988a"
+workers_dev = true
+keep_vars = true          # 대시보드에서 넣은 ALLOWED_ORIGIN 같은 변수는 그대로 둠
+
+[triggers]
+crons = ["* * * * *"]     # 1분마다 데이터 수집
+
+[[d1_databases]]
+binding = "DB"
+database_name = "busdata"
+database_id = "D1_ID"   # 배포할 때 GitHub가 자동으로 채워요
