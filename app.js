@@ -244,8 +244,23 @@
           if (b.min == null) return;
           if (leg === "down" && noRet && b.stops != null && r.sta - b.stops <= r.turn) return; // 안 돌아오는 버스
           var arr = now + b.min, d = Math.abs(arr - expect);
-          if (d <= 25 && (!best || d < best.d)) best = { arr: arr, min: b.min, at: b.at, d: d };
+          if (d <= 25 && (!best || d < best.d)) best = { arr: arr, min: b.min, at: b.at, d: d, plate: b.plate || "", route: route };
         });
+      });
+    });
+    return best;
+  }
+  // 같은 차량(번호판)이 목적지 정류장(no)에 언제 도착하는지 (실시간). plus: 번호 없는 정류장 보정(분)
+  function liveDest(lv, no, plus) {
+    var L = window.LIVE_STATE;
+    if (!lv || !lv.plate || !L || !L.data || !L.data.stops) return null;
+    var st = L.data.stops[no], best = null, now = nowMin();
+    ((st && st.buses) || []).forEach(function (r) {
+      if (r.route !== lv.route) return;
+      (r.bus || []).forEach(function (b) {
+        if (b.plate !== lv.plate || b.min == null || b.min < lv.min) return; // 마을회관보다 먼저 도착하는 기록은 반대편
+        var arr = now + b.min + (plus || 0);
+        if (!best || arr < best) best = arr;
       });
     });
     return best;
@@ -304,9 +319,12 @@
     opts.slice(0, 3).forEach(function (o, i) {
       var walk = o.walk;
       var spare = [trainMin - o.st[1] - walk, trainMin - o.st[0] - walk]; // 용문역에 걸어 도착한 뒤 열차까지
-      if (o.live) { // 실시간이 있으면 마을회관 실제 도착 + 이동 시간으로 다시 계산
-        var ride = [o.st[0] - o.hall[0], o.st[1] - o.hall[1]];
-        spare = [trainMin - (o.live.arr + ride[1]) - walk, trainMin - (o.live.arr + ride[0]) - walk];
+      var stR = o.st, stTag = "";
+      if (o.live) { // 실시간이 있으면: 같은 버스의 용문역/정육점 실시간 도착, 없으면 마을회관 실제 도착 + 이동 시간
+        var dl = o.stop === MARKET_STOP ? liveDest(o.live, "45213", 0) : liveDest(o.live, "45224", 2);
+        if (dl) { stR = [dl, dl]; stTag = " · 실시간"; }
+        else { stR = [o.live.arr + (o.st[0] - o.hall[0]), o.live.arr + (o.st[1] - o.hall[1])]; stTag = " · 실시간 기준"; }
+        spare = [trainMin - stR[1] - walk, trainMin - stR[0] - walk];
       }
       html += '<div class="card result' + (i === 0 ? " best" : "") + '">' +
         (i === 0 ? '<span class="badge">추천</span>' : '<span class="badge alt">더 일찍</span>') +
@@ -316,15 +334,15 @@
         "<li><b>" + fmt(o.live ? o.live.arr - 5 : o.hall[0] - 5) + "</b>까지 조현리마을회관 " +
           (o.board ? "<b>" + esc(o.board) + "</b>" : "정류장") + "에 나가세요" +
         (o.live ? liveLine("마을회관", o.live) +
-          (o.live.arr + (o.st[1] - o.hall[1]) + walk > trainMin - 2
+          (stR[1] + walk > trainMin - 2
             ? '<small class="note">⚠️ 실시간으로 보면 열차 시간에 빠듯해요</small>' : "") : "") +
         (o.board ? '<small class="note">⚠️ 이 버스는 조현리 쪽을 한 바퀴 돌아서 정육점으로 가요</small>' : "") +
-        "<small>버스 도착 예상 " + range(o.hall[0], o.hall[1]) + " (" + esc(o.origin) + " " + fmt(o.dep) + " 출발)</small></li>" +
+        "<small>" + (o.live ? "시간표상 도착 " : "버스 도착 예상 ") + range(o.hall[0], o.hall[1]) + " (" + esc(o.origin) + " " + fmt(o.dep) + " 출발)</small></li>" +
         (o.walk
-          ? "<li>" + (state.market ? "🛒 장날: " : "") + "정육점 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
-            "<small>용문역까지 걸어서 약 " + walk + "분 → 용문역 " + range(o.st[0] + walk, o.st[1] + walk) +
+          ? "<li>" + (state.market ? "🛒 장날: " : "") + "정육점 도착 예상 <b>" + range(stR[0], stR[1]) + "</b>" + stTag +
+            "<small>용문역까지 걸어서 약 " + walk + "분 → 용문역 " + range(stR[0] + walk, stR[1] + walk) +
             " · 열차 출발 " + fmt(trainMin) + "까지 최소 " + dur(spare[0]) + " 여유</small></li>"
-          : "<li>용문역 도착 예상 <b>" + range(o.st[0], o.st[1]) + "</b>" +
+          : "<li>용문역 도착 예상 <b>" + range(stR[0], stR[1]) + "</b>" + stTag +
             "<small>열차 출발 " + fmt(trainMin) + "까지 최소 " + dur(spare[0]) + " 여유</small></li>") +
         "</ol></div>";
     });
@@ -379,7 +397,11 @@
           "<small>" + (walk ? "용문역에서 걸어서 약 " + walk + "분 · " : "") + esc(r.origin) + " " + fmt(o.dep) + " 출발" +
           (destOff(r, o.no)
             ? " · " + (r.dest === "조현리마을회관" ? "마을회관" : r.dest) + " 도착 약 " +
-              (o.live ? range(o.live.arr + destOff(r, o.no)[0], o.live.arr + destOff(r, o.no)[1])
+              (o.live ? (function () {
+                  var dn = r.dest === "조현리마을회관" ? (o.no === "77-10" ? "45872" : "45871") : /촌장골/.test(r.dest) ? "45242" : null;
+                  var dl = dn && liveDest(o.live, dn, 0);
+                  return dl ? "<b>" + fmt(dl) + "</b> (실시간)" : range(o.live.arr + destOff(r, o.no)[0], o.live.arr + destOff(r, o.no)[1]);
+                })()
                 : range(o.st[0] + destOff(r, o.no)[0], o.st[1] + destOff(r, o.no)[1]))
             : "") +
           "</small></div></li>";
