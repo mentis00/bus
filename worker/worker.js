@@ -17,6 +17,7 @@
 //   버스가 다니는 동안 위치를 저장한다 (목표 정류장 근처는 1분, 나머지 3분, 다 지나면 멈춤).
 //   GET /collect/status                     오늘·전체 저장 개수 (잘 모이는지 확인)
 //   GET /collect/export?from=2026-12-11&to=2027-01-10   저장한 기록 CSV (정류장 이름 포함)
+//       &route=7-8 (한 노선만)  &names=0 (이름 생략, 빠름)
 
 const API = "https://apis.data.go.kr/6410000";
 // 도착 정보 캐시(초). 공공데이터 하루 한도(기능별 1000회)를 아끼려고 여러 사람이 같은 결과를 나눠 씀
@@ -233,11 +234,15 @@ async function collectExport(url, env, ctx, cors) {
   const from = url.searchParams.get("from") || "2000-01-01";
   const to = url.searchParams.get("to") || "2999-12-31";
   const res = await env.DB.prepare(
-    "SELECT day, hm, route, plate, seq, station, state FROM samples WHERE day BETWEEN ? AND ? ORDER BY route, day, plate, ts"
-  ).bind(from, to).all();
+    "SELECT day, hm, route, plate, seq, station, state FROM samples WHERE day BETWEEN ? AND ? AND (? = '' OR route = ?) ORDER BY route, day, plate, ts"
+  ).bind(from, to, url.searchParams.get("route") || "", url.searchParams.get("route") || "").all();
   // 노선별 정류장 순번 → 번호·이름
+  //   ?names=0 이면 이름 붙이기 생략 (공공데이터 호출 없이 빠르게, 분석용)
+  //   노선이 많으면 한 번에 부를 수 있는 요청 수(무료 50개)를 넘어서, 노선당 1번만 부르고 실패하면 이름 없이 둠
   const names = {};
-  for (const r of new Set(res.results.map((x) => x.route))) {
+  const routes = url.searchParams.get("names") === "0" ? [] : [...new Set(res.results.map((x) => x.route))];
+  for (const r of routes) {
+    try {
     const id = await routeIdOf(r, env, ctx);
     const body = id ? await gbis("busrouteservice/v2/getBusRouteStationListv2", { routeId: id }, env, ctx, 86400) : null;
     names[r] = { seq: {}, id: {} };
@@ -248,6 +253,7 @@ async function collectExport(url, env, ctx, cors) {
       // 같은 정류장을 두 번 지나는 노선이면 첫 번째 것만 남김 → 분석 때 시간 순서로 구분
       if (s.stationId != null && !names[r].id[String(s.stationId)]) names[r].id[String(s.stationId)] = v;
     }
+    } catch (e) { /* 이름 없이 진행 */ }
   }
   const lines = ["day,time,route,plate,seq,state,station_id,stop_no,stop_name"];
   const STATE = { 0: "사이", 1: "도착", 2: "출발" };
